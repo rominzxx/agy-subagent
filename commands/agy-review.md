@@ -1,13 +1,13 @@
 ---
 description: Adversarial Gemini review of code, a diff, or a plan
-argument-hint: "[--no-digest] [--model m] [--effort e] [/skill] <files, diff, or plan to critique>"
+argument-hint: "[--no-digest] [--tier t] [--model m] [--effort e] [/skill] <files, diff, or plan to critique>"
 allowed-tools: mcp__plugin_agy-subagent_agy-subagent__agy_run
 ---
 
 Strip these tokens from the arguments first; the last of each kind wins:
-`--digest` or `--no-digest`, `--model <value>`, `--effort <value>`.
-Set `model` and `thought_level` to the `--model` and `--effort` values when
-given, verbatim; otherwise omit them.
+`--digest` or `--no-digest`, `--tier <value>`, `--model <value>`, `--effort <value>`.
+Set `tier`, `model` and `thought_level` to the `--tier`, `--model` and
+`--effort` values when given, verbatim; otherwise omit them.
 Next, strip a skill token if present: `/name` or `/plugin:name`, without the
 slash. The rest is the review target.
 Call `agy_run` with `task_type: "review"`, `deny_exec: true`, and `skill` set
@@ -19,4 +19,6 @@ Set `digest: true` unless `--no-digest` was given.
 Return the findings unsoftened. If the result has a `warnings` field, relay it.
 If the reply is SKILL_NOT_FOUND, say agy lacks that skill and suggest
 `agy plugin import claude`.
+If the result is `quota_low`, `quota_exhausted` or `throttled`, stop: report
+its `reset` time and ask before doing the work yourself.
 Arguments: $ARGUMENTS

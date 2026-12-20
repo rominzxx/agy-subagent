@@ -1,12 +1,12 @@
 {
   "name": "agy-subagent",
-  "version": "0.2.6",
-  "description": "Run Google Antigravity (agy) Gemini 4 and Orchestrator models as warm, multi-turn Claude Code subagents behind one MCP tool (agy_run).",
+  "version": "0.3.0",
+  "description": "Run Google Antigravity (agy) Gemini models as warm, multi-turn Claude Code subagents behind one MCP tool (agy_run), with tiered model selection (Helium first), quota pacing and throttle fallback.",
   "author": {
     "name": "Dennis Alexis Valin Dittrich"
   },
-  "homepage": "https://github.com/davdittrich/agy-subagent",
-  "repository": "https://github.com/davdittrich/agy-subagent",
+  "homepage": "https://github.com/rominzxx/agy-subagent",
+  "repository": "https://github.com/rominzxx/agy-subagent",
   "license": "MIT",
   "keywords": [
     "antigravity",
@@ -30,7 +30,8 @@
         "AGY_SUBAGENT_CFG_DENY_READONLY_EXEC": "${user_config.deny_readonly_exec}",
         "AGY_SUBAGENT_CFG_REVIEW_SKILL": "${user_config.review_skill}",
         "AGY_SUBAGENT_CFG_CANCEL_GRACE_MS": "${user_config.cancel_grace_ms}",
-        "AGY_SUBAGENT_CFG_LOG_FILE": "${user_config.log_file}"
+        "AGY_SUBAGENT_CFG_LOG_FILE": "${user_config.log_file}",
+        "AGY_SUBAGENT_CFG_TIERS_FILE": "${user_config.tiers_file}"
       }
     }
   },
@@ -45,7 +46,11 @@
       "type": "string",
       "title": "Deny shell commands on search and review",
       "description": "on: reject execute permissions on search, review, and cold-resume turns. off: allow. inherit: use AGY_SUBAGENT_DENY_READONLY_EXEC. Holds only when agy asks for permission.",
-      "options": ["inherit", "on", "off"],
+      "options": [
+        "inherit",
+        "on",
+        "off"
+      ],
       "default": "inherit"
     },
     "cancel_grace_ms": {
@@ -64,6 +69,12 @@
       "type": "string",
       "title": "ACP command override",
       "description": "JSON string array that replaces the agy acp command, for example [\"agy\",\"acp\",\"--sandbox\"]. Empty: use AGY_SUBAGENT_ACP_CMD, else the default.",
+      "default": ""
+    },
+    "tiers_file": {
+      "type": "string",
+      "title": "Tier config file",
+      "description": "Path to the tiers/pacing JSON. Empty: use AGY_SUBAGENT_TIERS_FILE, else ~/.config/agy-subagent/tiers.json.",
       "default": ""
     }
   }

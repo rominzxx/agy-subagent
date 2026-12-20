@@ -7,10 +7,23 @@ description: Route independent Gemini code reviews, large-context reads, or web-
 
 Use `agy_run` for Gemini 4 or Orchestrator subagents via `agy acp --sandbox`:
 
-- `task_type: "review"` — second-opinion code reviews (`gemini-4-hydrogen`, high).
-- `task_type: "code"` — implementation or large-context edits
-  (`gemini-4-hydrogen`, medium).
-- `task_type: "search"` — web-grounded lookups (`gemini-4-hydrogen`, medium).
+- `task_type: "search"` — web-grounded lookups (fast tier: Helium/Hydrogen).
+- `task_type: "code"` — implementation or large-context work (standard tier:
+  Neon high, then Helium/Hydrogen xhigh).
+- `task_type: "review"` — second-opinion code reviews (deep tier: Carbon, then
+  Neon).
+- `tier: "fast" | "standard" | "deep"` overrides the task type's tier. Pacing
+  may shift it a tier by live quota; that is expected. Prefer `fast` for
+  mechanical work.
+
+## Quota
+
+- Before a fan-out of more than 3 `agy_run` calls, call `agy_quota`. Low pace
+  means use `tier: "fast"`, not stop delegating.
+- `quota_low`, `quota_exhausted` or `throttled`: stop delegating, tell the user
+  the `reset` time, and ask before doing the work natively.
+- `no_pacing: true` skips pacing and the stop for one call; use it only when
+  the user asks.
 
 Prefer native `Read`, `Grep`, or `WebSearch` for small local lookups.
 

@@ -1,5 +1,13 @@
 # agy-subagent
 
+> **Fork:** this is [rominzxx/agy-subagent](https://github.com/rominzxx/agy-subagent),
+> a fork of [davdittrich/agy-subagent](https://github.com/davdittrich/agy-subagent)
+> 0.2.6. It adds tiered model selection (Gemini Helium first for fast work),
+> quota pacing from `agy --print /usage`, a low-quota stop, throttle fallback
+> through each tier's chain, and the `agy_quota` tool. See
+> [Model Routing](#model-routing), [Quota pacing](#quota-pacing) and
+> [Tier config](#tier-config).
+
 `agy-subagent` is a Claude Code plugin that runs Google Antigravity (`agy`)
 Gemini 4 and Orchestrator models as warm, multi-turn subagents behind one MCP
 tool (`agy_run`).
@@ -92,36 +100,109 @@ flowchart LR
 ## Model Routing
 
 `agy_run` takes a `task_type` (`search`, `review`, or `code`, which is the
-default on turn 1), an optional `model` ID or alias, and an optional
-`thought_level` (`low`, `medium`, `high`, `xhigh`). Only live `^gemini-` models
-are allowed.
+default on turn 1), an optional `tier` (`fast`, `standard`, `deep`), an
+optional `model` ID or alias, and an optional `thought_level` (`low`,
+`medium`, `high`, `xhigh`). Only live `^gemini-` models are ever used, even
+from config.
 
-Every call runs on `gemini-4-hydrogen` by default. `search` and `code` use
-`medium` thought; only `review` raises it to `high`. Each row falls back to the
-next model when the live list lacks the first.
+The task type picks a tier; `tier` overrides it. Each tier is a chain of
+(model, thought level) pairs, tried in order:
 
-| `task_type` | Model Fallback Ladder | Default `thought_level` |
+| `task_type` | Tier | Default chain |
 | --- | --- | --- |
-| `search` | `gemini-4-hydrogen` -> `gemini-4-neon` -> `gemini-4-carbon` | `medium` |
-| `code` | `gemini-4-hydrogen` -> `gemini-4-neon` -> `gemini-4-carbon` | `medium` |
-| `review` | `gemini-4-hydrogen` -> `gemini-4-neon` -> `gemini-4-carbon` | `high` |
+| `search` | `fast` | helium/high -> hydrogen/high -> helium/medium -> hydrogen/medium |
+| `code` | `standard` | neon/high -> helium/xhigh -> hydrogen/xhigh -> neon/medium |
+| `review` | `deep` | carbon/high -> neon/xhigh -> neon/high |
 
-An explicit `model` or `thought_level` always wins. A follow-up call with a
-`session_id` keeps the model and level of its session.
+The first entry that resolves to a live model runs. If that model is
+throttled (`RESOURCE_EXHAUSTED`, HTTP 429), the call waits when agy says the
+reset is at most `max_wait_s` (60 s) away and retries once; otherwise it moves
+to the next entry in a fresh session. When every entry is throttled the
+result is `throttled` with the latest known `reset`.
 
-Model aliases: `hydrogen` (`gemini-4-hydrogen`), `neon` (`gemini-4-neon`),
-`carbon` (`gemini-4-carbon`), and `orchestrator` (`gemini-pro-orchestrator-neon`
-with fallback `gemini-pro-orchestrator`).
+Chain entries are patterns. `gemini-*-helium-high` means: model
+`gemini-*-helium` at thought level `high`. The first `*-` is an optional
+version, so it matches `gemini-helium` and a later `gemini-5-helium`; the
+newest version wins. A trailing `-low`, `-medium`, `-high`, `-xhigh` (or
+`-max`, read as `xhigh`) is the thought level; an entry without one uses the
+task type's default level. If no entry of a tier matches a live model, the
+newest non-excluded Gemini model runs at `high` and the result warns.
+
+An explicit `model` pins the model: no tier, no fallback (the low-quota stop
+still applies). An explicit `thought_level` overrides every entry's level. A
+follow-up call with a `session_id` keeps the model and level of its session;
+a throttle there returns `quota_exhausted` with `reset` instead of switching
+models.
+
+Model aliases: `helium` (`gemini-helium`), `hydrogen` (`gemini-4-hydrogen`),
+`neon` (`gemini-4-neon`), `carbon` (`gemini-4-carbon`), and `orchestrator`
+(`gemini-pro-orchestrator-neon` with fallback `gemini-pro-orchestrator`).
 
 A wrong `model` id returns `model_not_found`, and its message lists the live
 Gemini ids.
+
+Every result carries `tier`, `tier_requested` (`pinned` for an explicit
+model, `session` for a follow-up), `models_tried` (`model@level` per attempt)
+and `quota` (the Gemini windows, or null when usage could not be read).
+
+## Quota pacing
+
+Before a new session, the server reads `agy --print /usage` (cached for
+120 s, 20 s timeout) and looks at the two Gemini windows: weekly and five-hour.
+Pace is remaining quota divided by remaining window time, so 1.0 means on
+track to use exactly the quota by the reset.
+
+- **Stop:** a Gemini window at or below `stop_pct` (5%) returns `quota_low`
+  with `reset` and `window`, and agy is not called.
+- **Shift down:** the lowest pace below `down_below` (0.8) runs one tier
+  cheaper (`code` runs `fast`).
+- **Shift up:** the lowest pace at or above `up_at` (1.5) while a five-hour
+  window resets within `up_within_min` (60) minutes runs one tier deeper.
+
+Low pace never refuses work; only `quota_low`, `quota_exhausted` and
+`throttled` do. If `/usage` cannot be read, the call runs on the requested
+tier with a warning. `no_pacing: true` skips the shift and the stop for one
+call.
+
+`agy_quota` (and `/agy-subagent:agy-quota`) shows the windows with pace, the
+active stop, the tier each task type would run now, each tier's resolved
+chain, and patterns or live models the tiers do not cover.
+
+## Tier config
+
+Defaults live in [`config/tiers.default.json`](config/tiers.default.json).
+Override any section in `~/.config/agy-subagent/tiers.json` (or the file named
+by the `tiers_file` option / `AGY_SUBAGENT_TIERS_FILE`):
+
+```json
+{
+  "tiers": {
+    "fast": ["gemini-*-helium-high", "gemini-*-hydrogen-high"],
+    "standard": ["gemini-*-neon-high", "gemini-*-helium-xhigh"],
+    "deep": ["gemini-*-carbon-high", "gemini-*-neon-xhigh"]
+  },
+  "type_tiers": { "search": "fast", "code": "standard", "review": "deep" },
+  "exclude": ["orchestrator", "argon"],
+  "pacing": { "stop_pct": 5, "down_below": 0.8, "up_at": 1.5, "up_within_min": 60, "max_wait_s": 60 }
+}
+```
+
+Objects merge key by key over the defaults (`{"pacing": {"stop_pct": 10}}`
+keeps the other pacing keys); lists replace. `tiers` must name exactly
+`fast`, `standard` and `deep`. A section with the wrong type falls back to
+its default and the result warns; an unreadable file falls back entirely.
+The file is read on every new session, so edits apply without a restart. The
+server never writes it. The format matches agy-delegate's `tiers.json`, so an
+existing one can be copied over.
 
 ## Timeouts
 
 `agy_run` sets no timeout of its own; pass `timeout_ms` to cap a turn. A real
 review reads many files and can run for a minute or more, so a short cap cuts
 it off. On timeout the result carries `error_code: "timeout"`, the usage so
-far, and `partial_response` with any text agy had already sent.
+far, and `partial_response` with any text agy had already sent. With tier
+fallback, `timeout_ms` bounds the whole call: each attempt gets the time left,
+and a throttle wait that would overrun returns `timeout` at once.
 
 ## Sessions
 
@@ -149,7 +230,7 @@ omit `session_id`.
 
 ## Slash Commands
 
-The plugin ships four commands. Claude Code shows them with the plugin prefix,
+The plugin ships five commands. Claude Code shows them with the plugin prefix,
 for example `/agy-subagent:agy`.
 
 | Command | Action |
@@ -158,6 +239,7 @@ for example `/agy-subagent:agy`.
 | `/agy-subagent:agy-search [--digest] <question>` | Run a `search` lookup and keep every source URL. No digest unless you pass `--digest`. |
 | `/agy-subagent:agy-review [--no-digest] <target>` | Run a `review` with `deny_exec`. Digest on unless you pass `--no-digest`. |
 | `/agy-subagent:agy-models` | List live `gemini-` ids from `agy models`. |
+| `/agy-subagent:agy-quota` | Show Gemini quota, pace, the tier each task type runs now, and tier coverage (`agy_quota`). |
 
 `/agy-subagent:agy-review` can review by a skill. Name the skill before the
 target, for example
@@ -169,10 +251,11 @@ the `review_skill` option (see Configuration) supplies a default skill if set.
 Each of the three task commands accepts both digest flags; the flag that
 matches the default changes nothing. The last flag wins.
 
-They also accept `--model <alias|id>` and `--effort <low|medium|high|xhigh>`,
+They also accept `--tier <fast|standard|deep>`, `--model <alias|id>` and
+`--effort <low|medium|high|xhigh>`,
 for example `/agy-subagent:agy-review --model carbon --effort xhigh src/acp.ts`.
-The values go to `agy_run` as `model` and `thought_level`. Without a flag, the
-routing defaults apply.
+The values go to `agy_run` as `tier`, `model` and `thought_level`. Without a
+flag, the routing defaults apply.
 
 ### Examples
 
@@ -278,6 +361,9 @@ variable, and then to the default.
 | `cancel_grace_ms` | `AGY_SUBAGENT_CANCEL_GRACE_MS` | `5000` | Grace window in ms after `session/cancel` before retiring `agy`. |
 | `review_skill` | `AGY_SUBAGENT_REVIEW_SKILL` | unset | Default `skill` for `review` turns that pass none. |
 | `log_file` | `AGY_SUBAGENT_LOG_FILE` | unset | Optional path to append JSONL lifecycle events (never logs prompts). |
+| `tiers_file` | `AGY_SUBAGENT_TIERS_FILE` | `~/.config/agy-subagent/tiers.json` | Tier config file (see [Tier config](#tier-config)). |
+| — | `AGY_SUBAGENT_USAGE_CMD` | `["agy", "--print", "/usage"]` | JSON string array for the quota command (tests). |
+| — | `AGY_SUBAGENT_MODELS_CMD` | `["agy", "models"]` | JSON string array `agy_quota` uses to list models before any session (tests). |
 
 Claude Code hands each option to the server as `AGY_SUBAGENT_CFG_<NAME>`;
 `readSetting` in `src/routing.ts` picks that value before the plain variable.

@@ -8,7 +8,7 @@
     {
       "name": "agy-subagent",
       "source": "./",
-      "description": "Run Google Antigravity (agy) Gemini 4 and Orchestrator models as warm, multi-turn Claude Code subagents via one MCP tool (agy_run)."
+      "description": "Run Google Antigravity (agy) Gemini models as warm, multi-turn Claude Code subagents via one MCP tool (agy_run), with tiered model selection, quota pacing and throttle fallback."
     }
   ]
 }
