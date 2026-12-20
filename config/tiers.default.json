@@ -1,0 +1,16 @@
+{
+  "tiers": {
+    "fast": ["gemini-*-helium-high", "gemini-*-hydrogen-high", "gemini-*-helium-medium", "gemini-*-hydrogen-medium"],
+    "standard": ["gemini-*-neon-high", "gemini-*-helium-xhigh", "gemini-*-hydrogen-xhigh", "gemini-*-neon-medium"],
+    "deep": ["gemini-*-carbon-high", "gemini-*-neon-xhigh", "gemini-*-neon-high"]
+  },
+  "type_tiers": {
+    "search": "fast",
+    "code": "standard",
+    "analysis": "standard",
+    "review": "deep",
+    "implement": "deep"
+  },
+  "exclude": ["orchestrator", "argon"],
+  "pacing": {"stop_pct": 5, "down_below": 0.8, "up_at": 1.5, "up_within_min": 60, "max_wait_s": 60}
+}
