@@ -36672,7 +36672,7 @@ var package_default = {
     typecheck: "tsc --noEmit",
     build: "esbuild src/server.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/server.cjs",
     pretest: "npm run build",
-    test: "tsx --test tests/routing.test.ts tests/e2e.test.ts tests/child-env.test.ts tests/sandbox-wrap.test.ts tests/tool-errors.test.ts",
+    test: "tsx --test tests/tiers.test.ts tests/quota.test.ts tests/routing.test.ts tests/e2e.test.ts tests/child-env.test.ts tests/sandbox-wrap.test.ts tests/tool-errors.test.ts",
     ci: "npm run typecheck && npm test"
   },
   dependencies: {
@@ -36693,9 +36693,11 @@ var ERROR_HINTS = {
   invalid_request: "Fix the named parameter or omit session_id.",
   agy_missing: "Install agy and ensure it is on PATH.",
   agy_unauthenticated: "Run agy interactively to complete Google OAuth.",
-  model_not_found: "Pass hydrogen, neon, carbon, orchestrator, or a live Gemini ID.",
+  model_not_found: "Pass helium, hydrogen, neon, carbon, orchestrator, or a live Gemini ID.",
   session_busy: "Wait for the active turn or omit session_id.",
-  quota_exhausted: "Wait for quota reset or lower thought_level.",
+  quota_exhausted: "Gemini quota is exhausted. Stop delegating, tell the user the reset time (reset), and ask before doing the work natively.",
+  quota_low: "Gemini quota is at or below the stop threshold. Stop delegating, tell the user the reset time (reset), and ask before doing the work natively.",
+  throttled: "Every model in the tier chain is throttled. Stop delegating, tell the user the reset time (reset), and ask before doing the work natively.",
   timeout: "Increase timeout_ms or narrow the prompt scope; partial_response holds the reply so far.",
   protocol_error: "Check AGY_SUBAGENT_LOG_FILE and agy --version.",
   schema_mismatch: "Follow up with session_id asking for JSON only."
@@ -36742,6 +36744,7 @@ var VALID_TASK_TYPES = /* @__PURE__ */ new Set(["search", "review", "code"]);
 var VALID_THOUGHT_LEVELS = /* @__PURE__ */ new Set(["low", "medium", "high", "xhigh"]);
 var MAX_TIMEOUT_MS = 2147483647;
 var ALIAS_MAP = {
+  helium: ["gemini-helium"],
   hydrogen: ["gemini-4-hydrogen"],
   neon: ["gemini-4-neon"],
   carbon: ["gemini-4-carbon"],
@@ -36758,7 +36761,7 @@ var DEFAULT_THOUGHT = {
   code: "medium"
 };
 var RE_UNAUTHENTICATED = /\bUNAUTHENTICATED\b|\bnot authenticated\b|\blogin required\b/i;
-var RE_QUOTA_EXHAUSTED = /\bRESOURCE_EXHAUSTED\b|\bHTTP\s*429\b|\bquota exceeded\b/i;
+var RE_QUOTA_EXHAUSTED = /\bRESOURCE_EXHAUSTED\b|\bHTTP\s*429\b|\bquota exceeded\b|exhausted your capacity/i;
 var RE_NOT_FOUND = /\bnot found\b|\bunknown session\b/i;
 function invalidError(message) {
   return {
@@ -37128,7 +37131,7 @@ function classifyError(rpcError, stderrSlice, phase) {
     if (RE_QUOTA_EXHAUSTED.test(text)) {
       return {
         error_code: "quota_exhausted",
-        message: rpcMsg || "Gemini quota exhausted.",
+        message: quotaMessage(rpcMsg, text),
         evictSession: false
       };
     }
@@ -37154,6 +37157,12 @@ function classifyError(rpcError, stderrSlice, phase) {
     message: tail ? `${base} (stderr: ${tail})` : base,
     evictSession: false
   };
+}
+function quotaMessage(rpcMsg, text) {
+  if (text === rpcMsg) return rpcMsg;
+  const line = text.split(/\r?\n/).find((l) => RE_QUOTA_EXHAUSTED.test(l))?.trim() ?? "";
+  if (!line) return rpcMsg || "Gemini quota exhausted.";
+  return rpcMsg ? `${rpcMsg}: ${line}` : line;
 }
 
 // src/acp.ts
@@ -37611,6 +37620,11 @@ function parseConfigInfo(res) {
 }
 var AcpRunner = class {
   activeChild = null;
+  liveModelsSeen = [];
+  /** The most recent live model list any ACP session reported (empty before the first session). */
+  get lastLiveModels() {
+    return this.liveModelsSeen;
+  }
   retiringChildren = /* @__PURE__ */ new Set();
   sessions = /* @__PURE__ */ new Map();
   activeSessions = /* @__PURE__ */ new Set();
@@ -37990,6 +38004,7 @@ var AcpRunner = class {
         this.activeSessions.add(sessionId);
         const info = parseConfigInfo(newRes);
         conn.liveModels = info.liveModels;
+        this.liveModelsSeen = info.liveModels;
         live = info;
         modelPick = { requested: req.model };
         thoughtMode = "turn1";
@@ -38026,6 +38041,7 @@ var AcpRunner = class {
         currentPhase = "session_setup";
         const info = parseConfigInfo(loadRes);
         conn.liveModels = info.liveModels;
+        this.liveModelsSeen = info.liveModels;
         errSid = this.getSessionIdForError(sessionId);
         const desiredModel = req.model ?? cached2?.model;
         if (desiredModel !== void 0) {
@@ -38046,11 +38062,27 @@ var AcpRunner = class {
         live = info;
         thoughtMode = cached2 ? "cached_followup" : "cold_load";
       }
-      const modelRes = modelPick.direct !== void 0 ? { ok: true, model: modelPick.direct } : resolveModel({
-        requestedModel: modelPick.requested,
-        liveModels: conn.liveModels,
-        currentModel: live.currentModel
-      });
+      let requestedThoughtLevel = req.thoughtLevel;
+      let modelRes;
+      if (modelPick.direct !== void 0) {
+        modelRes = { ok: true, model: modelPick.direct };
+      } else if (thoughtMode === "turn1" && opts.selectModel && req.model === void 0) {
+        const sel = opts.selectModel(conn.liveModels);
+        if (sel.ok) {
+          modelRes = { ok: true, model: sel.model };
+          if (sel.thoughtLevel !== null && req.thoughtLevel === void 0) {
+            requestedThoughtLevel = sel.thoughtLevel;
+          }
+        } else {
+          modelRes = sel;
+        }
+      } else {
+        modelRes = resolveModel({
+          requestedModel: modelPick.requested,
+          liveModels: conn.liveModels,
+          currentModel: live.currentModel
+        });
+      }
       if (!modelRes.ok) {
         return this.makeError(modelRes.error_code, modelRes.message, errSid, null, startTime);
       }
@@ -38062,7 +38094,7 @@ var AcpRunner = class {
         {
           model: targetModel,
           thoughtMode,
-          requestedThoughtLevel: req.thoughtLevel,
+          requestedThoughtLevel,
           taskType: effectiveTaskType
         },
         raceWithAbort,
@@ -38332,7 +38364,7 @@ server.registerTool(
         "Routing intent: search | review | code (default: code on Turn 1)."
       ),
       model: external_exports.string().optional().describe(
-        "Live Gemini model ID (^gemini-) or alias: hydrogen | neon | carbon | orchestrator. Unknown id returns model_not_found listing live ids."
+        "Live Gemini model ID (^gemini-) or alias: helium | hydrogen | neon | carbon | orchestrator. Unknown id returns model_not_found listing live ids."
       ),
       thought_level: external_exports.string().optional().describe(
         "Thinking budget override: low | medium | high | xhigh."

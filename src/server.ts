@@ -40,7 +40,7 @@ server.registerTool(
         .string()
         .optional()
         .describe(
-          "Live Gemini model ID (^gemini-) or alias: hydrogen | neon | carbon | orchestrator. Unknown id returns model_not_found listing live ids.",
+          "Live Gemini model ID (^gemini-) or alias: helium | hydrogen | neon | carbon | orchestrator. Unknown id returns model_not_found listing live ids.",
         ),
       thought_level: z
         .string()

@@ -564,3 +564,36 @@ describe("classifyError", () => {
     assert.equal(crash.evictSession, false);
   });
 });
+
+describe("tiers and pacing additions", () => {
+  it("resolves the helium alias", () => {
+    const r = resolveModel({ requestedModel: "helium", liveModels: ["gemini-helium", "gemini-4-neon"], currentModel: null });
+    assert.deepEqual(r, { ok: true, model: "gemini-helium" });
+  });
+
+  it("tells Claude to stop, report the reset and ask on every quota error", () => {
+    for (const code of ["quota_low", "throttled", "quota_exhausted"] as const) {
+      assert.match(ERROR_HINTS[code], /reset/);
+      assert.match(ERROR_HINTS[code], /ask/);
+    }
+  });
+
+  it("classifies agy's capacity message as quota_exhausted", () => {
+    const r = classifyError(
+      { code: -32000, message: "You have exhausted your capacity on this model. Your quota will reset after 2m" },
+      "",
+      "prompt",
+    );
+    assert.equal(r.error_code, "quota_exhausted");
+  });
+
+  it("keeps the throttle text from stderr in the message so the reset can be read", () => {
+    const r = classifyError(
+      { code: -32000, message: "Command failed" },
+      "noise\nRESOURCE_EXHAUSTED (code 429): You have exhausted your capacity. Your quota will reset after 2m\n",
+      "prompt",
+    );
+    assert.equal(r.error_code, "quota_exhausted");
+    assert.match(r.message, /reset after 2m/);
+  });
+});

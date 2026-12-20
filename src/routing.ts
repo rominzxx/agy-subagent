@@ -1,5 +1,6 @@
 import path from "node:path";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv";
+import type { QuotaRow } from "./tiers.js";
 
 export type TaskType = "search" | "review" | "code";
 export type ThoughtLevel = "low" | "medium" | "high" | "xhigh";
@@ -11,6 +12,8 @@ export type ErrorCode =
   | "model_not_found"
   | "session_busy"
   | "quota_exhausted"
+  | "quota_low"
+  | "throttled"
   | "timeout"
   | "protocol_error"
   | "schema_mismatch";
@@ -60,6 +63,10 @@ export interface AgyRunSuccess {
   usage: Record<string, unknown> | null;
   duration_ms: number;
   stop_reason: string;
+  tier?: string;
+  tier_requested?: string;
+  models_tried?: string[];
+  quota?: QuotaRow[] | null;
 }
 
 export interface AgyRunError {
@@ -73,6 +80,12 @@ export interface AgyRunError {
   tool_calls?: ToolCallSummary[];
   tool_errors?: ToolError[];
   warnings?: string[];
+  tier?: string;
+  tier_requested?: string;
+  models_tried?: string[];
+  quota?: QuotaRow[] | null;
+  reset?: string;
+  window?: string;
 }
 
 export const ERROR_HINTS: Record<ErrorCode, string> = {
@@ -80,9 +93,11 @@ export const ERROR_HINTS: Record<ErrorCode, string> = {
   agy_missing: "Install agy and ensure it is on PATH.",
   agy_unauthenticated: "Run agy interactively to complete Google OAuth.",
   model_not_found:
-    "Pass hydrogen, neon, carbon, orchestrator, or a live Gemini ID.",
+    "Pass helium, hydrogen, neon, carbon, orchestrator, or a live Gemini ID.",
   session_busy: "Wait for the active turn or omit session_id.",
-  quota_exhausted: "Wait for quota reset or lower thought_level.",
+  quota_exhausted: "Gemini quota is exhausted. Stop delegating, tell the user the reset time (reset), and ask before doing the work natively.",
+  quota_low: "Gemini quota is at or below the stop threshold. Stop delegating, tell the user the reset time (reset), and ask before doing the work natively.",
+  throttled: "Every model in the tier chain is throttled. Stop delegating, tell the user the reset time (reset), and ask before doing the work natively.",
   timeout: "Increase timeout_ms or narrow the prompt scope; partial_response holds the reply so far.",
   protocol_error: "Check AGY_SUBAGENT_LOG_FILE and agy --version.",
   schema_mismatch: "Follow up with session_id asking for JSON only.",
@@ -154,6 +169,7 @@ const VALID_THOUGHT_LEVELS = new Set<string>(["low", "medium", "high", "xhigh"])
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
 const ALIAS_MAP: Record<string, readonly string[]> = {
+  helium: ["gemini-helium"],
   hydrogen: ["gemini-4-hydrogen"],
   neon: ["gemini-4-neon"],
   carbon: ["gemini-4-carbon"],
@@ -175,7 +191,7 @@ const DEFAULT_THOUGHT: Record<TaskType, ThoughtLevel> = {
 const RE_UNAUTHENTICATED =
   /\bUNAUTHENTICATED\b|\bnot authenticated\b|\blogin required\b/i;
 const RE_QUOTA_EXHAUSTED =
-  /\bRESOURCE_EXHAUSTED\b|\bHTTP\s*429\b|\bquota exceeded\b/i;
+  /\bRESOURCE_EXHAUSTED\b|\bHTTP\s*429\b|\bquota exceeded\b|exhausted your capacity/i;
 const RE_NOT_FOUND = /\bnot found\b|\bunknown session\b/i;
 
 function invalidError(message: string): { ok: false; error: AgyRunError } {
@@ -702,7 +718,7 @@ export function classifyError(
     if (RE_QUOTA_EXHAUSTED.test(text)) {
       return {
         error_code: "quota_exhausted",
-        message: rpcMsg || "Gemini quota exhausted.",
+        message: quotaMessage(rpcMsg, text),
         evictSession: false,
       };
     }
@@ -735,4 +751,12 @@ export function classifyError(
     message: tail ? `${base} (stderr: ${tail})` : base,
     evictSession: false,
   };
+}
+
+// Keep the throttle text (with any "reset after ...") when it came from stderr, so callers can read the reset.
+function quotaMessage(rpcMsg: string, text: string): string {
+  if (text === rpcMsg) return rpcMsg;
+  const line = text.split(/\r?\n/).find((l) => RE_QUOTA_EXHAUSTED.test(l))?.trim() ?? "";
+  if (!line) return rpcMsg || "Gemini quota exhausted.";
+  return rpcMsg ? `${rpcMsg}: ${line}` : line;
 }

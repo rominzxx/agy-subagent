@@ -26,6 +26,7 @@ import {
   type ErrorCode,
   type RpcErrorShape,
   type TaskType,
+  type ThoughtLevel,
   type ToolCallSummary,
   type TurnReport,
   type ValidatedRequest,
@@ -669,8 +670,21 @@ function parseConfigInfo(res: unknown): ParsedConfigInfo {
   };
 }
 
+/** Turn-1 model choice made from the live list (tiered selection); level null keeps the default. */
+export type SelectModel = (
+  liveModels: readonly string[],
+) =>
+  | { ok: true; model: string; thoughtLevel: ThoughtLevel | null }
+  | { ok: false; error_code: ErrorCode; message: string };
+
 export class AcpRunner {
   private activeChild: ChildConn | null = null;
+  private liveModelsSeen: readonly string[] = [];
+
+  /** The most recent live model list any ACP session reported (empty before the first session). */
+  get lastLiveModels(): readonly string[] {
+    return this.liveModelsSeen;
+  }
   private readonly retiringChildren = new Set<ChildConn>();
   private readonly sessions = new Map<string, SessionRecord>();
   private readonly activeSessions = new Set<string>();
@@ -880,6 +894,7 @@ export class AcpRunner {
     opts: {
       signal?: AbortSignal;
       onProgress?: (info: ProgressInfo) => void;
+      selectModel?: SelectModel;
     } = {},
   ): Promise<AcpRunResult> {
     const startTime = Date.now();
@@ -1145,6 +1160,7 @@ export class AcpRunner {
 
         const info = parseConfigInfo(newRes);
         conn.liveModels = info.liveModels;
+        this.liveModelsSeen = info.liveModels;
         live = info;
         modelPick = { requested: req.model };
         thoughtMode = "turn1";
@@ -1189,6 +1205,7 @@ export class AcpRunner {
 
         const info = parseConfigInfo(loadRes);
         conn.liveModels = info.liveModels;
+        this.liveModelsSeen = info.liveModels;
 
         errSid = this.getSessionIdForError(sessionId);
         const desiredModel = req.model ?? cached?.model;
@@ -1211,14 +1228,29 @@ export class AcpRunner {
         thoughtMode = cached ? "cached_followup" : "cold_load";
       }
 
-      const modelRes =
-        modelPick.direct !== undefined
-          ? { ok: true as const, model: modelPick.direct }
-          : resolveModel({
-              requestedModel: modelPick.requested,
-              liveModels: conn.liveModels,
-              currentModel: live.currentModel,
-            });
+      let requestedThoughtLevel = req.thoughtLevel;
+      let modelRes:
+        | { ok: true; model: string }
+        | { ok: false; error_code: ErrorCode; message: string };
+      if (modelPick.direct !== undefined) {
+        modelRes = { ok: true, model: modelPick.direct };
+      } else if (thoughtMode === "turn1" && opts.selectModel && req.model === undefined) {
+        const sel = opts.selectModel(conn.liveModels);
+        if (sel.ok) {
+          modelRes = { ok: true, model: sel.model };
+          if (sel.thoughtLevel !== null && req.thoughtLevel === undefined) {
+            requestedThoughtLevel = sel.thoughtLevel;
+          }
+        } else {
+          modelRes = sel;
+        }
+      } else {
+        modelRes = resolveModel({
+          requestedModel: modelPick.requested,
+          liveModels: conn.liveModels,
+          currentModel: live.currentModel,
+        });
+      }
       if (!modelRes.ok) {
         return this.makeError(modelRes.error_code, modelRes.message, errSid, null, startTime);
       }
@@ -1231,7 +1263,7 @@ export class AcpRunner {
         {
           model: targetModel,
           thoughtMode,
-          requestedThoughtLevel: req.thoughtLevel,
+          requestedThoughtLevel,
           taskType: effectiveTaskType,
         },
         raceWithAbort,
