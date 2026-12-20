@@ -11,6 +11,19 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 const serverCjsPath = path.join(repoRoot, "dist", "server.cjs");
 const fakeAcpPath = path.join(repoRoot, "tests", "fake-acp.mjs");
+const fakeUsagePath = path.join(repoRoot, "tests", "fake-usage.mjs");
+const healthyUsageFile = path.join(
+  fs.mkdtempSync(path.join(os.tmpdir(), "agy-e2e-usage-")),
+  "usage.txt",
+);
+{
+  const far = (ms: number) => new Date(Date.now() + ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+  fs.writeFileSync(
+    healthyUsageFile,
+    `Gemini Models\tWeekly Limit Remaining\t90%\t${far(6 * 86_400_000)}\n` +
+      `Gemini Models\tFive Hour Limit Remaining\t80%\t${far(4 * 3_600_000)}\n`,
+  );
+}
 
 import { refusalWarning } from "../src/routing.js";
 async function withMcpClient<T>(
@@ -23,6 +36,10 @@ async function withMcpClient<T>(
     if (v !== undefined) env[k] = v;
   }
   env.AGY_SUBAGENT_ACP_CMD = JSON.stringify([process.execPath, fakeAcpPath]);
+  // Tiers and pacing: default tiers, healthy fake quota (never the real agy /usage).
+  env.AGY_SUBAGENT_TIERS_FILE = path.join(os.tmpdir(), "agy-subagent-e2e-no-tiers.json");
+  env.AGY_SUBAGENT_USAGE_CMD = JSON.stringify([process.execPath, fakeUsagePath]);
+  env.FAKE_USAGE_FILE = healthyUsageFile;
   Object.assign(env, extraEnv);
 
   const transport = new StdioClientTransport({
@@ -46,19 +63,25 @@ function parseToolJson(res: Awaited<ReturnType<Client["callTool"]>>): Record<str
 }
 
 describe("CUJ 1: Cold single-turn agy_run tracer bullet", () => {
-  it("defaults code and search turns to gemini-4-hydrogen/medium", async () => {
+  // Fork (tiers): code runs the standard tier (neon/high); search runs fast, whose helium
+  // entries are dead on this fake list, so hydrogen/high. Upstream defaulted both to hydrogen/medium.
+  it("defaults code to the standard tier and search to the fast tier", async () => {
     await withMcpClient({}, async (client) => {
-      for (const args of [{ prompt: "hi" }, { prompt: "hi", task_type: "search" }]) {
+      for (const [args, model] of [
+        [{ prompt: "hi" }, "gemini-4-neon"],
+        [{ prompt: "hi", task_type: "search" }, "gemini-4-hydrogen"],
+      ] as const) {
         const res = await client.callTool({ name: "agy_run", arguments: args });
         assert.equal(res.isError, false);
         const body = parseToolJson(res);
-        assert.equal(body.model, "gemini-4-hydrogen");
-        assert.equal(body.thought_level, "medium");
+        assert.equal(body.model, model);
+        assert.equal(body.thought_level, "high");
       }
     });
   });
 
-  it("routes review to gemini-4-hydrogen/high, emits progress, and respects verbose flag", async () => {
+  // Fork (tiers): review runs the deep tier, carbon/high (upstream: hydrogen/high).
+  it("routes review to gemini-4-carbon/high, emits progress, and respects verbose flag", async () => {
     await withMcpClient({}, async (client) => {
       const progressEvents: unknown[] = [];
       const res = await client.callTool(
@@ -78,7 +101,7 @@ describe("CUJ 1: Cold single-turn agy_run tracer bullet", () => {
 
       assert.equal(res.isError, false);
       const body = parseToolJson(res);
-      assert.equal(body.model, "gemini-4-hydrogen");
+      assert.equal(body.model, "gemini-4-carbon");
       assert.equal(body.thought_level, "high");
       assert.equal(body.tool_calls_count, 1);
       assert.equal(body.tool_calls, undefined);
@@ -112,11 +135,12 @@ describe("CUJ 2: Warm multi-turn sessions, follow-up overrides, and crash recove
           arguments: { prompt: "first", task_type: "review" },
         }),
       );
-      assert.equal(t1.model, "gemini-4-hydrogen");
+      // Fork (tiers): review runs the deep tier, carbon (upstream: hydrogen).
+      assert.equal(t1.model, "gemini-4-carbon");
       const sid = t1.session_id as string;
       const pid1 = (t1.response as string).match(/pid=(\d+)/)?.[1];
 
-      // Follow-up with task_type: "search" but no model -> keeps session.model (hydrogen)
+      // Follow-up with task_type: "search" but no model -> keeps session.model (carbon)
       const t2 = parseToolJson(
         await client.callTool({
           name: "agy_run",
@@ -127,7 +151,7 @@ describe("CUJ 2: Warm multi-turn sessions, follow-up overrides, and crash recove
           },
         }),
       );
-      assert.equal(t2.model, "gemini-4-hydrogen");
+      assert.equal(t2.model, "gemini-4-carbon");
       assert.equal(t2.thought_level, "high");
       assert.ok((t2.response as string).includes(`pid=${pid1} turn=2`));
       assert.ok(!(t2.response as string).includes("search_web"));

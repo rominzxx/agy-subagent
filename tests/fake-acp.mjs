@@ -5,13 +5,20 @@ const stateFile = process.env.FAKE_ACP_STATE_FILE || "";
 const supportsSystemPromptAppend =
   process.env.FAKE_ACP_NO_META_APPEND !== "1";
 
-const DEFAULT_MODELS = [
-  "claude-sonnet-5.5",
-  "gemini-4-hydrogen",
-  "gemini-4-neon",
-  "gemini-4-carbon",
-  "gemini-pro-orchestrator-neon",
-];
+const DEFAULT_MODELS = process.env.FAKE_ACP_MODELS
+  ? process.env.FAKE_ACP_MODELS.split(",").map((m) => m.trim()).filter(Boolean)
+  : [
+      "claude-sonnet-5.5",
+      "gemini-4-hydrogen",
+      "gemini-4-neon",
+      "gemini-4-carbon",
+      "gemini-pro-orchestrator-neon",
+    ];
+// Tier tests: models whose prompts fail with FAKE_ACP_THROTTLE_MSG (once each with FAKE_ACP_THROTTLE_ONCE=1).
+const THROTTLE_MODELS = new Set(
+  (process.env.FAKE_ACP_THROTTLE_MODELS ?? "").split(",").map((m) => m.trim()).filter(Boolean),
+);
+const throttledOnce = new Set();
 
 function loadPersistedSessions() {
   if (!stateFile) return {};
@@ -286,6 +293,28 @@ rl.on("line", async (line) => {
 
     const promptText = params?.prompt?.[0]?.text ?? "";
 
+    if (process.env.FAKE_ACP_MODEL_LOG) {
+      fs.appendFileSync(
+        process.env.FAKE_ACP_MODEL_LOG,
+        `${session.model}@${session.thought_level}\t${sid}\n`,
+      );
+    }
+    if (
+      THROTTLE_MODELS.has(session.model) &&
+      !(process.env.FAKE_ACP_THROTTLE_ONCE === "1" && throttledOnce.has(session.model))
+    ) {
+      throttledOnce.add(session.model);
+      writeMsg({
+        jsonrpc: "2.0",
+        id,
+        error: {
+          code: -32000,
+          message: process.env.FAKE_ACP_THROTTLE_MSG || "RESOURCE_EXHAUSTED: HTTP 429",
+        },
+      });
+      return;
+    }
+
     if (promptText.includes("[CRASH_NOW]")) {
       process.exit(1);
     }
@@ -344,7 +373,10 @@ rl.on("line", async (line) => {
       writeMsg({
         jsonrpc: "2.0",
         id,
-        error: { code: -32000, message: "RESOURCE_EXHAUSTED: HTTP 429" },
+        error: {
+          code: -32000,
+          message: process.env.FAKE_ACP_THROTTLE_MSG || "RESOURCE_EXHAUSTED: HTTP 429",
+        },
       });
       return;
     }

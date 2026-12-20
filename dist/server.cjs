@@ -2263,7 +2263,7 @@ var require_resolve = __commonJS({
         return {};
       const { schemaId, uriResolver } = this.opts;
       const schId = normalizeId(schema[schemaId] || baseId);
-      const baseIds = { "": schId };
+      const baseIds2 = { "": schId };
       const pathPrefix = getFullPath(uriResolver, schId, false);
       const localRefs = {};
       const schemaRefs = /* @__PURE__ */ new Set();
@@ -2271,12 +2271,12 @@ var require_resolve = __commonJS({
         if (parentJsonPtr === void 0)
           return;
         const fullPath = pathPrefix + jsonPtr;
-        let innerBaseId = baseIds[parentJsonPtr];
+        let innerBaseId = baseIds2[parentJsonPtr];
         if (typeof sch[schemaId] == "string")
           innerBaseId = addRef.call(this, sch[schemaId]);
         addAnchor.call(this, sch.$anchor);
         addAnchor.call(this, sch.$dynamicAnchor);
-        baseIds[jsonPtr] = innerBaseId;
+        baseIds2[jsonPtr] = innerBaseId;
         function addRef(ref) {
           const _resolve = this.opts.uriResolver.resolve;
           ref = normalizeId(innerBaseId ? _resolve(innerBaseId, ref) : ref);
@@ -3262,8 +3262,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path3) {
-      let input2 = path3;
+    function removeDotSegments(path4) {
+      let input2 = path4;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3337,11 +3337,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path3) {
-      if (path3 === "" || path3[0] === "/") {
-        return removeDotSegments(path3);
+    function removeDotSegmentsRelative(path4) {
+      if (path4 === "" || path4[0] === "/") {
+        return removeDotSegments(path4);
       }
-      const segments = path3.split("/");
+      const segments = path4.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3704,8 +3704,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path3 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path3 && path3 !== "/" ? path3 : void 0;
+        const path4 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path4 && path4 !== "/" ? path4 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -7242,12 +7242,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs2, exportName) {
+    function addFormats(ajv, list, fs3, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs2[f]);
+        ajv.addFormat(f, fs3[f]);
     }
     module2.exports = exports2 = formatsPlugin;
     Object.defineProperty(exports2, "__esModule", { value: true });
@@ -7629,8 +7629,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path3, errorMaps, issueData } = params;
-  const fullPath = [...path3, ...issueData.path || []];
+  const { data, path: path4, errorMaps, issueData } = params;
+  const fullPath = [...path4, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -7745,11 +7745,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path3, key) {
+  constructor(parent, value, path4, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path3;
+    this._path = path4;
     this._key = key;
   }
   get path() {
@@ -11704,10 +11704,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path3) {
-  if (!path3)
+function getElementAtPath(obj, path4) {
+  if (!path4)
     return obj;
-  return path3.reduce((acc, key) => acc?.[key], obj);
+  return path4.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -12047,11 +12047,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path3, issues) {
+function prefixIssues(path4, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path3);
+    iss.path.unshift(path4);
     return iss;
   });
 }
@@ -12513,16 +12513,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path3 = []) => {
+  const processError = (error63, path4 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path3, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path3, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path3, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
       } else {
-        const fullpath = [...path3, ...issue2.path];
+        const fullpath = [...path4, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -12561,17 +12561,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path3 = []) => {
+  const processError = (error63, path4 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path3, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path3, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path3, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
       } else {
-        const fullpath = [...path3, ...issue2.path];
+        const fullpath = [...path4, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -12610,8 +12610,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path3 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path3) {
+  const path4 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path4) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -28162,11 +28162,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path3) {
-  if (path3.length === 0) {
+function getDotPath(path4) {
+  if (path4.length === 0) {
     return "object root";
   }
-  return path3.reduce((acc, seg, index) => {
+  return path4.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -30393,13 +30393,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path3 = ref.slice(1).split("/").filter(Boolean);
-  if (path3.length === 0) {
+  const path4 = ref.slice(1).split("/").filter(Boolean);
+  if (path4.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path3[0] === defsKey) {
-    const key = path3[1] === void 0 ? void 0 : decodeJSONPointerSegment(path3[1]);
+  if (path4[0] === defsKey) {
+    const key = path4[1] === void 0 ? void 0 : decodeJSONPointerSegment(path4[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -36672,7 +36672,7 @@ var package_default = {
     typecheck: "tsc --noEmit",
     build: "esbuild src/server.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/server.cjs",
     pretest: "npm run build",
-    test: "tsx --test tests/tiers.test.ts tests/quota.test.ts tests/routing.test.ts tests/e2e.test.ts tests/child-env.test.ts tests/sandbox-wrap.test.ts tests/tool-errors.test.ts",
+    test: "tsx --test tests/tiers.test.ts tests/quota.test.ts tests/routing.test.ts tests/e2e.test.ts tests/tiered.e2e.test.ts tests/child-env.test.ts tests/sandbox-wrap.test.ts tests/tool-errors.test.ts",
     ci: "npm run typecheck && npm test"
   },
   dependencies: {
@@ -38344,6 +38344,552 @@ var AcpRunner = class {
   }
 };
 
+// src/quota.ts
+var import_node_child_process2 = require("node:child_process");
+var import_node_fs2 = __toESM(require("node:fs"), 1);
+var import_node_os = __toESM(require("node:os"), 1);
+var import_node_path3 = __toESM(require("node:path"), 1);
+
+// config/tiers.default.json
+var tiers_default_default = {
+  tiers: {
+    fast: ["gemini-*-helium-high", "gemini-*-hydrogen-high", "gemini-*-helium-medium", "gemini-*-hydrogen-medium"],
+    standard: ["gemini-*-neon-high", "gemini-*-helium-xhigh", "gemini-*-hydrogen-xhigh", "gemini-*-neon-medium"],
+    deep: ["gemini-*-carbon-high", "gemini-*-neon-xhigh", "gemini-*-neon-high"]
+  },
+  type_tiers: {
+    search: "fast",
+    code: "standard",
+    analysis: "standard",
+    review: "deep",
+    implement: "deep"
+  },
+  exclude: ["orchestrator", "argon"],
+  pacing: { stop_pct: 5, down_below: 0.8, up_at: 1.5, up_within_min: 60, max_wait_s: 60 }
+};
+
+// src/tiers.ts
+var TIER_ORDER = ["fast", "standard", "deep"];
+var GEMINI_POOL = "Gemini Models";
+var LABELS = {
+  "Weekly Limit Remaining": { kind: "weekly", lengthMs: 7 * 24 * 3600 * 1e3 },
+  "Five Hour Limit Remaining": { kind: "five_hour", lengthMs: 5 * 3600 * 1e3 }
+};
+var WINDOW_MS = {
+  weekly: 7 * 24 * 3600 * 1e3,
+  five_hour: 5 * 3600 * 1e3
+};
+var VERSION = "[0-9]+(?:\\.[0-9]+)*";
+var LEVEL_SUFFIX_RX = /-(low|medium|high|xhigh|max)$/;
+function iso(d) {
+  return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+function defaults() {
+  return structuredClone(tiers_default_default);
+}
+var isNum = (v) => typeof v === "number" && Number.isFinite(v);
+var isStrList = (v) => Array.isArray(v) && v.every((x) => typeof x === "string");
+var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var SECTION_CHECKS = {
+  tiers: (v) => isObj(v) && Object.keys(v).length === TIER_ORDER.length && TIER_ORDER.every((t) => isStrList(v[t])),
+  type_tiers: (v) => isObj(v) && Object.values(v).every((t) => TIER_ORDER.includes(t)),
+  exclude: isStrList,
+  pacing: (v) => isObj(v) && Object.values(v).every(isNum) && ["stop_pct", "down_below", "up_at", "up_within_min", "max_wait_s"].every((k) => k in v)
+};
+function loadConfig(userText, source = "tiers.json") {
+  const cfg = defaults();
+  const warnings = [];
+  if (userText === null) return { config: cfg, warnings };
+  let user;
+  try {
+    user = JSON.parse(userText);
+    if (!isObj(user)) throw new Error("top level must be an object");
+  } catch (err) {
+    warnings.push(`config ${source} unusable (${err.message}); using defaults`);
+    return { config: defaults(), warnings };
+  }
+  for (const [k, v] of Object.entries(user)) {
+    const cur = cfg[k];
+    cfg[k] = isObj(cur) && isObj(v) ? { ...cur, ...v } : v;
+  }
+  const fresh = defaults();
+  for (const key of Object.keys(SECTION_CHECKS)) {
+    if (!SECTION_CHECKS[key](cfg[key])) {
+      warnings.push(`config ${source}: section '${key}' has wrong type; using defaults`);
+      cfg[key] = fresh[key];
+    }
+  }
+  return { config: cfg, warnings };
+}
+function parseEntry(entry) {
+  const m = LEVEL_SUFFIX_RX.exec(entry);
+  if (!m) return { base: entry, level: null };
+  const level = m[1] === "max" ? "xhigh" : m[1];
+  return { base: entry.slice(0, m.index), level };
+}
+function baseIds(live) {
+  return live.filter((m) => m.startsWith("gemini-") && !LEVEL_SUFFIX_RX.test(m));
+}
+function patternRx(base) {
+  const parts = base.split("*");
+  let out = "";
+  let first = true;
+  parts.forEach((part, i) => {
+    if (i === 0) {
+      out += escapeRx(part);
+      return;
+    }
+    if (first && part.startsWith("-")) {
+      first = false;
+      out = out.endsWith("-") ? out.slice(0, -1) + `-(?:(${VERSION})-)?` : out + `(?:(${VERSION})-)?`;
+      out += escapeRx(part.slice(1));
+    } else {
+      out += `(${VERSION})` + escapeRx(part);
+    }
+  });
+  return new RegExp(`^${out}$`);
+}
+function escapeRx(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function versionKey(m) {
+  const v = m.slice(1).find((g) => g !== void 0);
+  return v ? v.split(".").map(Number) : [];
+}
+function cmpKeys(a, b) {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if (i >= a.length) return -1;
+    if (i >= b.length) return 1;
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
+}
+function resolvePattern(base, ids) {
+  const rx = patternRx(base);
+  let best = null;
+  for (const id of ids) {
+    const m = rx.exec(id);
+    if (!m) continue;
+    const key = versionKey(m);
+    if (!best || cmpKeys(key, best.key) > 0) best = { id, key };
+  }
+  return best?.id ?? null;
+}
+function pool(live, exclude) {
+  return baseIds(live).filter((m) => !exclude.some((x) => m.includes(x)));
+}
+function resolveChain(patterns, live, exclude) {
+  const ids = pool(live, exclude);
+  const chain = [];
+  const dead = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const p of patterns) {
+    const { base, level } = parseEntry(p);
+    const model = resolvePattern(base, ids);
+    if (!model) {
+      dead.push(p);
+      continue;
+    }
+    const k = `${model}@${level ?? ""}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    chain.push({ model, level });
+  }
+  return { chain, dead };
+}
+function lastResort(live, exclude) {
+  const rx = new RegExp(`^gemini-(?:(${VERSION})-)?`);
+  let best = null;
+  for (const id of pool(live, exclude)) {
+    const key = versionKey(rx.exec(id));
+    if (!best || cmpKeys(key, best.key) > 0) best = { id, key };
+  }
+  return best ? { model: best.id, level: "high" } : null;
+}
+function parseUsage(text) {
+  const out = [];
+  for (const line of text.split(/\r?\n/)) {
+    const f = line.split("	");
+    if (f.length < 4) continue;
+    const label = LABELS[f[1].trim()];
+    if (!label) continue;
+    const pct = Number(f[2].trim().replace(/%$/, ""));
+    const reset = new Date(f[3].trim());
+    if (!Number.isFinite(pct) || Number.isNaN(reset.getTime())) continue;
+    out.push({ pool: f[0].trim(), kind: label.kind, remainingPct: pct, reset });
+  }
+  return out;
+}
+function pace(w, now) {
+  const left = w.reset.getTime() - now.getTime();
+  if (left <= 0) return Infinity;
+  return w.remainingPct / 100 / (left / WINDOW_MS[w.kind]);
+}
+function liveGemini(windows, now) {
+  return windows.filter((w) => w.pool === GEMINI_POOL && w.reset.getTime() > now.getTime());
+}
+function stopCheck(windows, now, stopPct) {
+  const low = liveGemini(windows, now).filter((w2) => w2.remainingPct <= stopPct);
+  if (low.length === 0) return null;
+  const w = low.reduce((a, b) => b.reset > a.reset ? b : a);
+  return { reset: iso(w.reset), window: w.kind };
+}
+function decideTier(requested, windows, now, pacing) {
+  const stop = stopCheck(windows, now, pacing.stop_pct);
+  if (stop) return { tier: requested, tierRequested: requested, shift: 0, stop };
+  const ws = liveGemini(windows, now);
+  let shift = 0;
+  if (ws.length > 0) {
+    const low = Math.min(...ws.map((w) => pace(w, now)));
+    const nearFive = ws.some(
+      (w) => w.kind === "five_hour" && w.reset.getTime() - now.getTime() <= pacing.up_within_min * 6e4
+    );
+    if (low < pacing.down_below) shift = -1;
+    else if (low >= pacing.up_at && nearFive) shift = 1;
+  }
+  const from = TIER_ORDER.indexOf(requested);
+  const idx = Math.min(Math.max(from + shift, 0), TIER_ORDER.length - 1);
+  return { tier: TIER_ORDER[idx], tierRequested: requested, shift: idx - from, stop: null };
+}
+function quotaRows(windows, now) {
+  return windows.filter((w) => w.pool === GEMINI_POOL).map((w) => {
+    const p = pace(w, now);
+    return {
+      window: w.kind,
+      remaining_pct: w.remainingPct,
+      reset: iso(w.reset),
+      pace: p === Infinity ? null : Math.round(p * 100) / 100
+    };
+  });
+}
+var UNIT_S = { ms: 1e-3, s: 1, m: 60, h: 3600 };
+function parseResetDelaySeconds(message) {
+  const m = /reset after\s*((?:\d+(?:\.\d+)?(?:ms|h|m|s)\s*)+)/i.exec(message);
+  if (!m) return null;
+  let total = 0;
+  for (const t of m[1].matchAll(/(\d+(?:\.\d+)?)(ms|h|m|s)/g)) {
+    total += Number(t[1]) * UNIT_S[t[2]];
+  }
+  return Math.ceil(total - 1e-9);
+}
+
+// src/quota.ts
+var DEFAULT_USAGE_CMD = ["agy", "--print", "/usage"];
+function parseCmdSetting(raw) {
+  if (!raw?.trim()) return null;
+  try {
+    const v = JSON.parse(raw);
+    if (Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === "string")) return v;
+  } catch {
+  }
+  return null;
+}
+function runCapture(cmd, timeoutMs) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (r) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(r);
+    };
+    let child;
+    try {
+      child = (0, import_node_child_process2.spawn)(cmd[0], cmd.slice(1), { stdio: ["ignore", "pipe", "ignore"] });
+    } catch (err) {
+      resolve({ ok: false, reason: err.message });
+      return;
+    }
+    const chunks = [];
+    child.stdout.on("data", (c) => chunks.push(c));
+    child.on("error", (err) => done({ ok: false, reason: err.message }));
+    child.on("close", (code) => {
+      if (code === 0) done({ ok: true, stdout: Buffer.concat(chunks).toString("utf8") });
+      else done({ ok: false, reason: `exit ${code}` });
+    });
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      done({ ok: false, reason: `timed out after ${timeoutMs} ms` });
+    }, timeoutMs);
+    timer.unref();
+  });
+}
+var UsageReader = class {
+  cmdOverride;
+  timeoutMs;
+  ttlMs;
+  now;
+  cache = null;
+  constructor(opts = {}) {
+    this.cmdOverride = opts.cmd;
+    this.timeoutMs = opts.timeoutMs ?? 2e4;
+    this.ttlMs = opts.ttlMs ?? 12e4;
+    this.now = opts.now ?? Date.now;
+  }
+  cmd() {
+    return this.cmdOverride ?? parseCmdSetting(readSetting("USAGE_CMD")) ?? DEFAULT_USAGE_CMD;
+  }
+  async read(fresh = false) {
+    if (!fresh && this.cache && this.now() - this.cache.at < this.ttlMs) {
+      return { windows: this.cache.windows };
+    }
+    const res = await runCapture(this.cmd(), this.timeoutMs);
+    if (!res.ok) {
+      return { windows: null, warning: `quota usage unavailable (${res.reason}); running unpaced` };
+    }
+    const windows = parseUsage(res.stdout);
+    if (!windows.some((w) => w.pool === GEMINI_POOL)) {
+      return { windows: null, warning: "quota usage had no Gemini rows; running unpaced" };
+    }
+    this.cache = { at: this.now(), windows };
+    return { windows };
+  }
+};
+function tiersFilePath() {
+  return readSetting("TIERS_FILE")?.trim() || import_node_path3.default.join(import_node_os.default.homedir(), ".config", "agy-subagent", "tiers.json");
+}
+function readTiersConfig() {
+  const p = tiersFilePath();
+  let text = null;
+  try {
+    text = import_node_fs2.default.readFileSync(p, "utf8");
+  } catch (err) {
+    if (err.code !== "ENOENT") {
+      return { ...loadConfig("", p), path: p };
+    }
+  }
+  return { ...loadConfig(text, p), path: p };
+}
+
+// src/tiered.ts
+var sharedUsage = new UsageReader();
+function abortableSleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const t = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(t);
+      reject(signal.reason);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+var Ledger = class {
+  constructor(start, now) {
+    this.start = start;
+    this.now = now;
+  }
+  start;
+  now;
+  warnings = [];
+  modelsTried = [];
+  windows = null;
+  tier = "";
+  tierRequested = "";
+  fields() {
+    return {
+      tier: this.tier,
+      tier_requested: this.tierRequested,
+      models_tried: [...this.modelsTried],
+      quota: this.windows ? quotaRows(this.windows, this.now()) : null
+    };
+  }
+  mergeWarnings(existing) {
+    const all = [...existing ?? [], ...this.warnings];
+    return all.length > 0 ? all : void 0;
+  }
+  decorate(res) {
+    if (res.ok) {
+      const data = { ...res.data, ...this.fields() };
+      const w2 = this.mergeWarnings(res.data.warnings);
+      if (w2) data.warnings = w2;
+      return { ok: true, data };
+    }
+    const error62 = { ...res.error, ...this.fields() };
+    const w = this.mergeWarnings(res.error.warnings);
+    if (w) error62.warnings = w;
+    return { ok: false, error: error62 };
+  }
+  error(code, message, extra = {}) {
+    return this.decorate({
+      ok: false,
+      error: {
+        error_code: code,
+        message,
+        hint: ERROR_HINTS[code],
+        session_id: null,
+        usage: null,
+        duration_ms: Date.now() - this.start,
+        ...extra
+      }
+    });
+  }
+};
+function withReset(res, reset) {
+  if (res.ok || !reset) return res;
+  return { ok: false, error: { ...res.error, ...reset } };
+}
+async function runTiered(runner2, raw, opts = {}, deps = {}) {
+  const start = Date.now();
+  const usage = deps.usage ?? sharedUsage;
+  const now = deps.now ?? (() => /* @__PURE__ */ new Date());
+  const sleep = deps.sleep ?? abortableSleep;
+  const led = new Ledger(start, now);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return runner2.run(raw, opts);
+  const { tier: tierArg, no_pacing: noPacingArg, ...rest } = raw;
+  if (tierArg !== void 0 && !TIER_ORDER.includes(tierArg)) {
+    return led.error("invalid_request", `tier must be one of ${TIER_ORDER.join(", ")}.`);
+  }
+  if (noPacingArg !== void 0 && typeof noPacingArg !== "boolean") {
+    return led.error("invalid_request", "no_pacing must be a boolean.");
+  }
+  const noPacing = noPacingArg === true;
+  const validated = validateRequest(rest);
+  if (!validated.ok) return runner2.run(rest, opts);
+  const req = validated.value;
+  const cfgRead = readTiersConfig();
+  const cfg = cfgRead.config;
+  led.warnings.push(...cfgRead.warnings);
+  const readUsage = async (fresh = false) => {
+    const r = await usage.read(fresh);
+    if (r.windows === null) {
+      led.warnings.push(r.warning);
+      return null;
+    }
+    led.windows = r.windows;
+    return r.windows;
+  };
+  const quotaLow = (stop) => led.error(
+    "quota_low",
+    `Gemini ${stop.window} quota is at or below ${cfg.pacing.stop_pct}%; resets ${stop.reset}.`,
+    { ...stop }
+  );
+  const resetFromMessage = (message) => {
+    const s = parseResetDelaySeconds(message);
+    return s === null ? null : { reset: iso(new Date(now().getTime() + s * 1e3)) };
+  };
+  if (req.sessionId !== void 0 || req.model !== void 0) {
+    const label = req.sessionId !== void 0 ? "session" : "pinned";
+    led.tier = label;
+    led.tierRequested = label;
+    if (tierArg !== void 0) {
+      led.warnings.push(
+        req.sessionId !== void 0 ? "tier ignored because a follow-up keeps its session's model" : "tier ignored because model pins a model"
+      );
+    }
+    if (!noPacing) {
+      const ws = await readUsage();
+      const stop = ws ? stopCheck(ws, now(), cfg.pacing.stop_pct) : null;
+      if (stop) return quotaLow(stop);
+    }
+    const res = await runner2.run(rest, opts);
+    if (res.ok) {
+      led.modelsTried.push(`${res.data.model}@${res.data.thought_level ?? "default"}`);
+      return led.decorate(res);
+    }
+    if (res.error.error_code !== "quota_exhausted") return led.decorate(res);
+    let reset = resetFromMessage(res.error.message);
+    if (!reset) {
+      const ws = await readUsage(true);
+      reset = ws ? stopCheck(ws, now(), cfg.pacing.stop_pct) : null;
+    }
+    return led.decorate(withReset(res, reset));
+  }
+  const requested = tierArg ?? cfg.type_tiers[req.taskTypeExplicit ?? "code"] ?? "standard";
+  let tier = requested;
+  if (!noPacing) {
+    const ws = await readUsage();
+    if (ws) {
+      const d = decideTier(requested, ws, now(), cfg.pacing);
+      if (d.stop) {
+        led.tier = requested;
+        led.tierRequested = requested;
+        return quotaLow(d.stop);
+      }
+      tier = d.tier;
+    }
+  }
+  led.tier = tier;
+  led.tierRequested = requested;
+  const levelFor = (e) => req.thoughtLevel ?? e.level;
+  let chain = null;
+  const selectModel = (live) => {
+    const r = resolveChain(cfg.tiers[tier], live, cfg.exclude);
+    chain = r.chain;
+    if (chain.length === 0) {
+      const lr = lastResort(live, cfg.exclude);
+      if (!lr) {
+        return { ok: false, error_code: "model_not_found", message: "No live Gemini model matches any tier." };
+      }
+      led.warnings.push(
+        `tier ${tier}: no pattern matched a live model (${r.dead.join(", ")}); using last resort ${lr.model}`
+      );
+      chain = [lr];
+    }
+    return { ok: true, model: chain[0].model, thoughtLevel: levelFor(chain[0]) };
+  };
+  const deadline = req.timeoutMs !== void 0 ? start + req.timeoutMs : null;
+  const resets = [];
+  let idx = 0;
+  let waited = false;
+  for (; ; ) {
+    const remaining = deadline === null ? void 0 : deadline - Date.now();
+    if (remaining !== void 0 && remaining <= 0) {
+      return led.error("timeout", `agy_run timed out after ${req.timeoutMs} ms.`);
+    }
+    const attemptArgs = { ...rest };
+    if (remaining !== void 0) attemptArgs.timeout_ms = remaining;
+    let res;
+    let entry;
+    if (chain === null) {
+      res = await runner2.run(attemptArgs, { ...opts, selectModel });
+      if (chain === null) return led.decorate(res);
+      entry = chain[0];
+    } else {
+      entry = chain[idx];
+      attemptArgs.model = entry.model;
+      const level = levelFor(entry);
+      if (level !== null) attemptArgs.thought_level = level;
+      res = await runner2.run(attemptArgs, opts);
+    }
+    led.modelsTried.push(
+      res.ok ? `${res.data.model}@${res.data.thought_level ?? "default"}` : `${entry.model}@${levelFor(entry) ?? "default"}`
+    );
+    if (res.ok || res.error.error_code !== "quota_exhausted") return led.decorate(res);
+    const delay = parseResetDelaySeconds(res.error.message);
+    if (delay !== null) resets.push(iso(new Date(now().getTime() + delay * 1e3)));
+    if (delay !== null && delay <= cfg.pacing.max_wait_s && !waited) {
+      waited = true;
+      const left = deadline === null ? Infinity : deadline - Date.now();
+      if (delay * 1e3 >= left) {
+        return led.error("timeout", `agy_run timed out after ${req.timeoutMs} ms waiting out a throttle.`);
+      }
+      try {
+        await sleep(delay * 1e3, opts.signal);
+      } catch {
+        return led.error("protocol_error", "agy_run was cancelled by the client.");
+      }
+      continue;
+    }
+    const ws = await readUsage(true);
+    const stop = ws ? stopCheck(ws, now(), cfg.pacing.stop_pct) : null;
+    if (stop) return led.decorate(withReset(res, stop));
+    idx += 1;
+    waited = false;
+    if (idx >= chain.length) {
+      const latest = resets.sort().at(-1);
+      return led.error(
+        "throttled",
+        `Every model in the ${tier} tier is throttled.${latest ? ` Retry after ${latest}.` : ""}`,
+        latest ? { reset: latest } : {}
+      );
+    }
+  }
+}
+
 // src/server.ts
 var runner = new AcpRunner();
 var server = new McpServer({
@@ -38354,15 +38900,19 @@ server.registerTool(
   "agy_run",
   {
     title: "Run Antigravity Gemini Subagent",
-    description: "Run a Gemini 4 or Orchestrator subagent via agy acp --sandbox. Capabilities: can read/edit workspace files, run sandboxed shell commands, and call external MCP tools (set deny_exec: true or AGY_SUBAGENT_DENY_READONLY_EXEC=1 to reject execute permissions; holds only when agy asks, i.e. toolPermission request-review or strict, else the result warns; edits are not covered). Reuse session_id for warm multi-turn follow-ups.",
+    description: "Run a Gemini 4 or Orchestrator subagent via agy acp --sandbox. Capabilities: can read/edit workspace files, run sandboxed shell commands, and call external MCP tools (set deny_exec: true or AGY_SUBAGENT_DENY_READONLY_EXEC=1 to reject execute permissions; holds only when agy asks, i.e. toolPermission request-review or strict, else the result warns; edits are not covered). Reuse session_id for warm multi-turn follow-ups. Models come from a tier chain (search: fast, code: standard, review: deep) paced by live Gemini quota; a throttled model falls back to the next in the chain. quota_low, quota_exhausted and throttled mean stop and report the reset.",
     inputSchema: {
       prompt: external_exports.string().describe("Task instruction for the Gemini subagent (non-empty)."),
       session_id: external_exports.string().optional().describe(
         "Omit for a fresh session with no prior context. Pass the id from an earlier result to continue it; its history grows each turn."
       ),
       task_type: external_exports.string().optional().describe(
-        "Routing intent: search | review | code (default: code on Turn 1)."
+        "Routing intent: search | review | code (default: code on Turn 1). Picks the tier: search fast, code standard, review deep."
       ),
+      tier: external_exports.string().optional().describe(
+        "Tier override: fast | standard | deep. Pacing may still shift it. Ignored when model is given or on follow-ups."
+      ),
+      no_pacing: external_exports.boolean().optional().describe("Skip quota pacing and the low-quota stop for this call (default: false)."),
       model: external_exports.string().optional().describe(
         "Live Gemini model ID (^gemini-) or alias: helium | hydrogen | neon | carbon | orchestrator. Unknown id returns model_not_found listing live ids."
       ),
@@ -38442,7 +38992,7 @@ server.registerTool(
     };
     extra.signal.addEventListener("abort", onAbort, { once: true });
     try {
-      const result = await runner.run(args, {
+      const result = await runTiered(runner, args, {
         signal: extra.signal,
         onProgress
       });

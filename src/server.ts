@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { AcpRunner, type ProgressInfo } from "./acp.js";
+import { runTiered } from "./tiered.js";
 import pkg from "../package.json" with { type: "json" };
 
 const runner = new AcpRunner();
@@ -19,7 +20,9 @@ server.registerTool(
       "Run a Gemini 4 or Orchestrator subagent via agy acp --sandbox. " +
       "Capabilities: can read/edit workspace files, run sandboxed shell commands, and call external MCP tools " +
       "(set deny_exec: true or AGY_SUBAGENT_DENY_READONLY_EXEC=1 to reject execute permissions; holds only when agy asks, i.e. toolPermission request-review or strict, else the result warns; edits are not covered). " +
-      "Reuse session_id for warm multi-turn follow-ups.",
+      "Reuse session_id for warm multi-turn follow-ups. " +
+      "Models come from a tier chain (search: fast, code: standard, review: deep) paced by live Gemini quota; " +
+      "a throttled model falls back to the next in the chain. quota_low, quota_exhausted and throttled mean stop and report the reset.",
     inputSchema: {
       prompt: z
         .string()
@@ -34,8 +37,18 @@ server.registerTool(
         .string()
         .optional()
         .describe(
-          "Routing intent: search | review | code (default: code on Turn 1).",
+          "Routing intent: search | review | code (default: code on Turn 1). Picks the tier: search fast, code standard, review deep.",
         ),
+      tier: z
+        .string()
+        .optional()
+        .describe(
+          "Tier override: fast | standard | deep. Pacing may still shift it. Ignored when model is given or on follow-ups.",
+        ),
+      no_pacing: z
+        .boolean()
+        .optional()
+        .describe("Skip quota pacing and the low-quota stop for this call (default: false)."),
       model: z
         .string()
         .optional()
@@ -151,7 +164,7 @@ server.registerTool(
     extra.signal.addEventListener("abort", onAbort, { once: true });
 
     try {
-      const result = await runner.run(args, {
+      const result = await runTiered(runner, args, {
         signal: extra.signal,
         onProgress,
       });
