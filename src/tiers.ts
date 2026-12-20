@@ -194,6 +194,16 @@ export function resolvePattern(base: string, ids: readonly string[]): string | n
   return best?.id ?? null;
 }
 
+/**
+ * Whether the live list offers `level` for `model`. agy lists suffixed ids
+ * (gemini-4-carbon-high) next to base ids; when any exist for the model, the
+ * level must be among them. With none listed, any level is assumed to work.
+ */
+export function levelSupported(model: string, level: Level, live: readonly string[]): boolean {
+  const offered = live.filter((m) => m !== model && m.replace(LEVEL_SUFFIX_RX, "") === model);
+  return offered.length === 0 || offered.includes(`${model}-${level}`);
+}
+
 function pool(live: readonly string[], exclude: readonly string[]): string[] {
   return baseIds(live).filter((m) => !exclude.some((x) => m.includes(x)));
 }
@@ -210,7 +220,7 @@ export function resolveChain(
   for (const p of patterns) {
     const { base, level } = parseEntry(p);
     const model = resolvePattern(base, ids);
-    if (!model) {
+    if (!model || (level !== null && !levelSupported(model, level, live))) {
       dead.push(p);
       continue;
     }

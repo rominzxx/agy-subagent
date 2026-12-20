@@ -1481,15 +1481,23 @@ export class AcpRunner {
         await conn.closedPromise;
       }
 
-      const classified = classifyError(
-        err instanceof RpcError ? { code: err.code, message: err.message } : null,
-        // The stderr ring is shared by all sessions on the child: trust it only for a
-        // transport failure or when no other caller overlapped this run.
-        conn && (!(err instanceof RpcError) || (joinedAlone && conn.callersJoined === joinSeq))
-          ? conn.getStderrSince(stderrOffset)
-          : "",
+      const rpcShape = err instanceof RpcError ? { code: err.code, message: err.message } : null;
+      // The stderr ring is shared by all sessions on the child: trust it only for a
+      // transport failure or when no other caller overlapped this run.
+      const trustStderr =
+        !!conn && (!(err instanceof RpcError) || (joinedAlone && conn.callersJoined === joinSeq));
+      let classified = classifyError(
+        rpcShape,
+        trustStderr ? conn!.getStderrSince(stderrOffset) : "",
         currentPhase,
       );
+      // agy puts throttle text on stderr behind a generic RPC message. Act on it even when
+      // another call overlapped: a misattributed throttle costs one fallback, a missed one
+      // loses the reset and the stop.
+      if (!trustStderr && conn && rpcShape && classified.error_code === "protocol_error") {
+        const q = classifyError(rpcShape, conn.getStderrSince(stderrOffset), currentPhase);
+        if (q.error_code === "quota_exhausted") classified = q;
+      }
 
       if (classified.evictSession && claimedSessionId) {
         this.sessions.delete(claimedSessionId);
@@ -1503,7 +1511,7 @@ export class AcpRunner {
         error_code: classified.error_code,
       });
 
-      return this.makeError(
+      const failed = this.makeError(
         classified.error_code,
         classified.message,
         finalSid,
@@ -1511,6 +1519,8 @@ export class AcpRunner {
         startTime,
         turnState ? reportOf(turnState) : {},
       );
+      if (turnState && !failed.ok) failed.error.tool_calls_count = turnState.toolCallsCount;
+      return failed;
     } finally {
       if (timeoutTimer) clearTimeout(timeoutTimer);
       if (conn && turnState) {

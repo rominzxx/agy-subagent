@@ -62,12 +62,19 @@ export class UsageReader {
   private readonly timeoutMs: number;
   private readonly ttlMs: number;
   private readonly now: () => number;
+  private readonly failTtlMs: number;
   private cache: { at: number; windows: Window[] } | null = null;
+  private failed: { at: number; warning: string } | null = null;
+  private inflight: Promise<UsageRead> | null = null;
 
-  constructor(opts: { cmd?: string[]; timeoutMs?: number; ttlMs?: number; now?: () => number } = {}) {
+  constructor(
+    opts: { cmd?: string[]; timeoutMs?: number; ttlMs?: number; failTtlMs?: number; now?: () => number } = {},
+  ) {
     this.cmdOverride = opts.cmd;
     this.timeoutMs = opts.timeoutMs ?? 20_000;
     this.ttlMs = opts.ttlMs ?? 120_000;
+    // A failed read is remembered briefly so a hung /usage costs one timeout, not one per call.
+    this.failTtlMs = opts.failTtlMs ?? 60_000;
     this.now = opts.now ?? Date.now;
   }
 
@@ -75,20 +82,47 @@ export class UsageReader {
     return this.cmdOverride ?? parseCmdSetting(readSetting("USAGE_CMD")) ?? DEFAULT_USAGE_CMD;
   }
 
-  async read(fresh = false): Promise<UsageRead> {
+  /** Gemini usage windows. Concurrent callers share one spawn; `signal` abandons the wait only. */
+  async read(fresh = false, signal?: AbortSignal): Promise<UsageRead> {
     if (!fresh && this.cache && this.now() - this.cache.at < this.ttlMs) {
       return { windows: this.cache.windows };
     }
+    if (!fresh && this.failed && this.now() - this.failed.at < this.failTtlMs) {
+      return { windows: null, warning: this.failed.warning };
+    }
+    this.inflight ??= this.spawnRead().finally(() => {
+      this.inflight = null;
+    });
+    if (!signal) return this.inflight;
+    if (signal.aborted) return { windows: null, warning: "quota usage read cancelled" };
+    return new Promise<UsageRead>((resolve) => {
+      const onAbort = () => resolve({ windows: null, warning: "quota usage read cancelled" });
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.inflight!.then((r) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(r);
+      });
+    });
+  }
+
+  private async spawnRead(): Promise<UsageRead> {
     const res = await runCapture(this.cmd(), this.timeoutMs);
+    let out: UsageRead;
     if (!res.ok) {
-      return { windows: null, warning: `quota usage unavailable (${res.reason}); running unpaced` };
+      out = { windows: null, warning: `quota usage unavailable (${res.reason}); running unpaced` };
+    } else {
+      const windows = parseUsage(res.stdout);
+      out = windows.some((w) => w.pool === GEMINI_POOL)
+        ? { windows }
+        : { windows: null, warning: "quota usage had no Gemini rows; running unpaced" };
     }
-    const windows = parseUsage(res.stdout);
-    if (!windows.some((w) => w.pool === GEMINI_POOL)) {
-      return { windows: null, warning: "quota usage had no Gemini rows; running unpaced" };
+    if (out.windows) {
+      this.cache = { at: this.now(), windows: out.windows };
+      this.failed = null;
+    } else {
+      this.failed = { at: this.now(), warning: out.warning };
     }
-    this.cache = { at: this.now(), windows };
-    return { windows };
+    return out;
   }
 }
 

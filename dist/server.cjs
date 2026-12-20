@@ -36672,7 +36672,7 @@ var package_default = {
     typecheck: "tsc --noEmit",
     build: "esbuild src/server.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/server.cjs",
     pretest: "npm run build",
-    test: "tsx --test tests/tiers.test.ts tests/quota.test.ts tests/routing.test.ts tests/e2e.test.ts tests/tiered.e2e.test.ts tests/child-env.test.ts tests/sandbox-wrap.test.ts tests/tool-errors.test.ts",
+    test: "tsx --test tests/tiers.test.ts tests/quota.test.ts tests/routing.test.ts tests/e2e.test.ts tests/tiered.unit.test.ts tests/tiered.e2e.test.ts tests/child-env.test.ts tests/sandbox-wrap.test.ts tests/tool-errors.test.ts",
     ci: "npm run typecheck && npm test"
   },
   dependencies: {
@@ -38260,7 +38260,7 @@ var AcpRunner = class {
           duration_ms: duration3,
           error_code: cancelCode
         });
-        const failed = this.makeError(
+        const failed2 = this.makeError(
           timedOut && !replyOverflowed ? "timeout" : "protocol_error",
           replyOverflowed ? "ACP response exceeded 4 MiB limit." : timedOut ? `agy_run timed out after ${req.timeoutMs} ms.` : "agy_run was cancelled by the client.",
           sid,
@@ -38269,21 +38269,25 @@ var AcpRunner = class {
           turnState ? reportOf(turnState) : {}
         );
         const partialText = turnState?.responseChunks.join("") ?? "";
-        if (timedOut && !replyOverflowed && partialText && !failed.ok) {
-          failed.error.partial_response = partialText;
+        if (timedOut && !replyOverflowed && partialText && !failed2.ok) {
+          failed2.error.partial_response = partialText;
         }
-        return failed;
+        return failed2;
       }
       if (conn && conn.closing) {
         await conn.closedPromise;
       }
-      const classified = classifyError(
-        err instanceof RpcError ? { code: err.code, message: err.message } : null,
-        // The stderr ring is shared by all sessions on the child: trust it only for a
-        // transport failure or when no other caller overlapped this run.
-        conn && (!(err instanceof RpcError) || joinedAlone && conn.callersJoined === joinSeq) ? conn.getStderrSince(stderrOffset) : "",
+      const rpcShape = err instanceof RpcError ? { code: err.code, message: err.message } : null;
+      const trustStderr = !!conn && (!(err instanceof RpcError) || joinedAlone && conn.callersJoined === joinSeq);
+      let classified = classifyError(
+        rpcShape,
+        trustStderr ? conn.getStderrSince(stderrOffset) : "",
         currentPhase
       );
+      if (!trustStderr && conn && rpcShape && classified.error_code === "protocol_error") {
+        const q = classifyError(rpcShape, conn.getStderrSince(stderrOffset), currentPhase);
+        if (q.error_code === "quota_exhausted") classified = q;
+      }
       if (classified.evictSession && claimedSessionId) {
         this.sessions.delete(claimedSessionId);
       }
@@ -38294,7 +38298,7 @@ var AcpRunner = class {
         duration_ms: Date.now() - startTime,
         error_code: classified.error_code
       });
-      return this.makeError(
+      const failed = this.makeError(
         classified.error_code,
         classified.message,
         finalSid,
@@ -38302,6 +38306,8 @@ var AcpRunner = class {
         startTime,
         turnState ? reportOf(turnState) : {}
       );
+      if (turnState && !failed.ok) failed.error.tool_calls_count = turnState.toolCallsCount;
+      return failed;
     } finally {
       if (timeoutTimer) clearTimeout(timeoutTimer);
       if (conn && turnState) {
@@ -38475,6 +38481,10 @@ function resolvePattern(base, ids) {
   }
   return best?.id ?? null;
 }
+function levelSupported(model, level, live) {
+  const offered = live.filter((m) => m !== model && m.replace(LEVEL_SUFFIX_RX, "") === model);
+  return offered.length === 0 || offered.includes(`${model}-${level}`);
+}
 function pool(live, exclude) {
   return baseIds(live).filter((m) => !exclude.some((x) => m.includes(x)));
 }
@@ -38486,7 +38496,7 @@ function resolveChain(patterns, live, exclude) {
   for (const p of patterns) {
     const { base, level } = parseEntry(p);
     const model = resolvePattern(base, ids);
-    if (!model) {
+    if (!model || level !== null && !levelSupported(model, level, live)) {
       dead.push(p);
       continue;
     }
@@ -38632,30 +38642,58 @@ var UsageReader = class {
   timeoutMs;
   ttlMs;
   now;
+  failTtlMs;
   cache = null;
+  failed = null;
+  inflight = null;
   constructor(opts = {}) {
     this.cmdOverride = opts.cmd;
     this.timeoutMs = opts.timeoutMs ?? 2e4;
     this.ttlMs = opts.ttlMs ?? 12e4;
+    this.failTtlMs = opts.failTtlMs ?? 6e4;
     this.now = opts.now ?? Date.now;
   }
   cmd() {
     return this.cmdOverride ?? parseCmdSetting(readSetting("USAGE_CMD")) ?? DEFAULT_USAGE_CMD;
   }
-  async read(fresh = false) {
+  /** Gemini usage windows. Concurrent callers share one spawn; `signal` abandons the wait only. */
+  async read(fresh = false, signal) {
     if (!fresh && this.cache && this.now() - this.cache.at < this.ttlMs) {
       return { windows: this.cache.windows };
     }
+    if (!fresh && this.failed && this.now() - this.failed.at < this.failTtlMs) {
+      return { windows: null, warning: this.failed.warning };
+    }
+    this.inflight ??= this.spawnRead().finally(() => {
+      this.inflight = null;
+    });
+    if (!signal) return this.inflight;
+    if (signal.aborted) return { windows: null, warning: "quota usage read cancelled" };
+    return new Promise((resolve) => {
+      const onAbort = () => resolve({ windows: null, warning: "quota usage read cancelled" });
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.inflight.then((r) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(r);
+      });
+    });
+  }
+  async spawnRead() {
     const res = await runCapture(this.cmd(), this.timeoutMs);
+    let out;
     if (!res.ok) {
-      return { windows: null, warning: `quota usage unavailable (${res.reason}); running unpaced` };
+      out = { windows: null, warning: `quota usage unavailable (${res.reason}); running unpaced` };
+    } else {
+      const windows = parseUsage(res.stdout);
+      out = windows.some((w) => w.pool === GEMINI_POOL) ? { windows } : { windows: null, warning: "quota usage had no Gemini rows; running unpaced" };
     }
-    const windows = parseUsage(res.stdout);
-    if (!windows.some((w) => w.pool === GEMINI_POOL)) {
-      return { windows: null, warning: "quota usage had no Gemini rows; running unpaced" };
+    if (out.windows) {
+      this.cache = { at: this.now(), windows: out.windows };
+      this.failed = null;
+    } else {
+      this.failed = { at: this.now(), warning: out.warning };
     }
-    this.cache = { at: this.now(), windows };
-    return { windows };
+    return out;
   }
 };
 function tiersFilePath() {
@@ -38767,7 +38805,7 @@ async function runTiered(runner2, raw, opts = {}, deps = {}) {
   const cfg = cfgRead.config;
   led.warnings.push(...cfgRead.warnings);
   const readUsage = async (fresh = false) => {
-    const r = await usage.read(fresh);
+    const r = await usage.read(fresh, opts.signal);
     if (r.windows === null) {
       led.warnings.push(r.warning);
       return null;
@@ -38832,6 +38870,15 @@ async function runTiered(runner2, raw, opts = {}, deps = {}) {
   const selectModel = (live) => {
     const r = resolveChain(cfg.tiers[tier], live, cfg.exclude);
     chain = r.chain;
+    const forced = req.thoughtLevel;
+    if (forced !== void 0) {
+      const seen = /* @__PURE__ */ new Set();
+      const fit = chain.filter(
+        (c) => levelSupported(c.model, forced, live) && !seen.has(c.model) && !!seen.add(c.model)
+      );
+      if (fit.length > 0) chain = fit;
+      else led.warnings.push(`no model in tier ${tier} lists thought_level ${forced}; trying anyway`);
+    }
     if (chain.length === 0) {
       const lr = lastResort(live, cfg.exclude);
       if (!lr) {
@@ -38844,7 +38891,7 @@ async function runTiered(runner2, raw, opts = {}, deps = {}) {
     }
     return { ok: true, model: chain[0].model, thoughtLevel: levelFor(chain[0]) };
   };
-  const deadline = req.timeoutMs !== void 0 ? start + req.timeoutMs : null;
+  const deadline = req.timeoutMs !== void 0 ? Date.now() + req.timeoutMs : null;
   const resets = [];
   let idx = 0;
   let waited = false;
@@ -38872,6 +38919,16 @@ async function runTiered(runner2, raw, opts = {}, deps = {}) {
       res.ok ? `${res.data.model}@${res.data.thought_level ?? "default"}` : `${entry.model}@${levelFor(entry) ?? "default"}`
     );
     if (res.ok || res.error.error_code !== "quota_exhausted") return led.decorate(res);
+    const failed = res.error;
+    const carry = () => {
+      led.warnings.push(...failed.warnings ?? []);
+      const n = failed.tool_calls_count ?? 0;
+      if (n > 0) {
+        led.warnings.push(
+          `attempt on ${entry.model}@${levelFor(entry) ?? "default"} made ${n} tool call(s) before it was throttled; its changes may be partial and the task was run again`
+        );
+      }
+    };
     const delay = parseResetDelaySeconds(res.error.message);
     if (delay !== null) resets.push(iso(new Date(now().getTime() + delay * 1e3)));
     if (delay !== null && delay <= cfg.pacing.max_wait_s && !waited) {
@@ -38885,11 +38942,13 @@ async function runTiered(runner2, raw, opts = {}, deps = {}) {
       } catch {
         return led.error("protocol_error", "agy_run was cancelled by the client.");
       }
+      carry();
       continue;
     }
     const ws = await readUsage(true);
     const stop = ws ? stopCheck(ws, now(), cfg.pacing.stop_pct) : null;
     if (stop) return led.decorate(withReset(res, stop));
+    carry();
     idx += 1;
     waited = false;
     if (idx >= chain.length) {

@@ -82,11 +82,15 @@ describe("UsageReader", () => {
     assert.equal(r.windows, null);
   });
 
-  it("returns a warning and does not cache when no Gemini rows come back", async () => {
+  it("returns a warning when no Gemini rows come back, and retries after the failure ttl", async () => {
     fs.writeFileSync(path.join(dir, "usage.txt"), "Claude and GPT models\tWeekly Limit Remaining\t100%\t2099-12-03T07:00:00Z\n");
-    const reader = new UsageReader({ cmd: FAKE });
+    let t = 0;
+    const reader = new UsageReader({ cmd: FAKE, failTtlMs: 1000, now: () => t });
     const r = await reader.read();
     assert.equal(r.windows, null);
+    await reader.read();
+    assert.equal(spawns(), 1);
+    t = 1500;
     await reader.read();
     assert.equal(spawns(), 2);
   });
@@ -118,5 +122,37 @@ describe("readTiersConfig", () => {
     delete process.env.AGY_SUBAGENT_TIERS_FILE;
     delete process.env.AGY_SUBAGENT_CFG_TIERS_FILE;
     assert.equal(readTiersConfig().path, path.join(os.homedir(), ".config", "agy-subagent", "tiers.json"));
+  });
+});
+
+describe("UsageReader failure handling", () => {
+  it("caches a failure briefly so a hung /usage costs one timeout, not one per call", async () => {
+    process.env.FAKE_USAGE_HANG = "1";
+    const reader = new UsageReader({ cmd: FAKE, timeoutMs: 300 });
+    await reader.read();
+    const start = Date.now();
+    const r = await reader.read();
+    assert.equal(r.windows, null);
+    assert.ok(Date.now() - start < 100);
+    assert.equal(spawns(), 1);
+  });
+
+  it("shares one in-flight read between concurrent callers", async () => {
+    const reader = new UsageReader({ cmd: FAKE });
+    const [a, b, c] = await Promise.all([reader.read(), reader.read(), reader.read(true)]);
+    assert.equal(a.windows?.length, 4);
+    assert.equal(b.windows?.length, 4);
+    assert.equal(c.windows?.length, 4);
+    assert.equal(spawns(), 1);
+  });
+
+  it("returns at once when the caller aborts", async () => {
+    process.env.FAKE_USAGE_HANG = "1";
+    const ac = new AbortController();
+    const start = Date.now();
+    setTimeout(() => ac.abort(), 100);
+    const r = await new UsageReader({ cmd: FAKE, timeoutMs: 5000 }).read(false, ac.signal);
+    assert.equal(r.windows, null);
+    assert.ok(Date.now() - start < 1000);
   });
 });

@@ -304,14 +304,35 @@ rl.on("line", async (line) => {
       !(process.env.FAKE_ACP_THROTTLE_ONCE === "1" && throttledOnce.has(session.model))
     ) {
       throttledOnce.add(session.model);
-      writeMsg({
-        jsonrpc: "2.0",
-        id,
-        error: {
-          code: -32000,
-          message: process.env.FAKE_ACP_THROTTLE_MSG || "RESOURCE_EXHAUSTED: HTTP 429",
-        },
-      });
+      const throttleMsg = process.env.FAKE_ACP_THROTTLE_MSG || "RESOURCE_EXHAUSTED: HTTP 429";
+      if (process.env.FAKE_ACP_THROTTLE_AFTER_TOOL === "1") {
+        writeMsg({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            sessionId: sid,
+            update: {
+              sessionUpdate: "tool_call",
+              toolCallId: `tc-throttle-${session.turns}`,
+              kind: "edit",
+              title: "Edit src/x.ts",
+              status: "completed",
+            },
+          },
+        });
+      }
+      // Real agy shape: generic RPC message, throttle text only on stderr.
+      const onStderr = process.env.FAKE_ACP_THROTTLE_STDERR === "1";
+      if (onStderr) process.stderr.write(`${throttleMsg}\n`);
+      const reply = () =>
+        writeMsg({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32000, message: onStderr ? "Command failed" : throttleMsg },
+        });
+      // Let the stderr line land before the reply, as a real child's would.
+      if (onStderr) setTimeout(reply, 50);
+      else reply();
       return;
     }
 

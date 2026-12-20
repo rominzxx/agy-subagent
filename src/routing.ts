@@ -77,6 +77,8 @@ export interface AgyRunError {
   usage: Record<string, unknown> | null;
   duration_ms: number;
   partial_response?: string;
+  /** Tool calls the turn made before it failed (set on classified agy errors). */
+  tool_calls_count?: number;
   tool_calls?: ToolCallSummary[];
   tool_errors?: ToolError[];
   warnings?: string[];

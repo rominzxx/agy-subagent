@@ -17,6 +17,7 @@ import {
   isThrottle,
   quotaRows,
   checkModels,
+  levelSupported,
   type Window,
 } from "../src/tiers.js";
 
@@ -275,5 +276,22 @@ describe("quotaRows and checkModels", () => {
     const r = checkModels(LIVE, DEFAULTS);
     assert.deepEqual(r.dead_patterns, {});
     assert.ok(r.uncovered.every((m) => !m.includes("orchestrator") && !m.startsWith("claude-")));
+  });
+});
+
+describe("level support", () => {
+  it("treats an entry as dead when the live list offers the model but not that level", () => {
+    const r = resolveChain(["gemini-*-carbon-xhigh", "gemini-*-neon-xhigh"], LIVE, EXCL);
+    assert.deepEqual(r.chain, [e("gemini-4-neon", "xhigh")]);
+    assert.deepEqual(r.dead, ["gemini-*-carbon-xhigh"]);
+  });
+  it("accepts any level when the live list has no suffixed ids for the model", () => {
+    const r = resolveChain(["gemini-*-carbon-xhigh"], ["gemini-4-carbon"], EXCL);
+    assert.deepEqual(r.chain, [e("gemini-4-carbon", "xhigh")]);
+  });
+  it("levelSupported checks one model and level", () => {
+    assert.equal(levelSupported("gemini-4-carbon", "xhigh", LIVE), false);
+    assert.equal(levelSupported("gemini-4-carbon", "high", LIVE), true);
+    assert.equal(levelSupported("gemini-4-carbon", "xhigh", ["gemini-4-carbon"]), true);
   });
 });

@@ -16,6 +16,7 @@ import {
   parseResetDelaySeconds,
   quotaRows,
   resolveChain,
+  levelSupported,
   stopCheck,
   type ChainEntry,
   type StopInfo,
@@ -143,7 +144,7 @@ export async function runTiered(
   led.warnings.push(...cfgRead.warnings);
 
   const readUsage = async (fresh = false): Promise<Window[] | null> => {
-    const r = await usage.read(fresh);
+    const r = await usage.read(fresh, opts.signal);
     if (r.windows === null) {
       led.warnings.push(r.warning);
       return null;
@@ -217,6 +218,16 @@ export async function runTiered(
   const selectModel: SelectModel = (live) => {
     const r = resolveChain(cfg.tiers[tier], live, cfg.exclude);
     chain = r.chain;
+    const forced = req.thoughtLevel;
+    if (forced !== undefined) {
+      // An explicit thought_level applies to every entry: keep models that offer it, once each.
+      const seen = new Set<string>();
+      const fit = chain.filter(
+        (c) => levelSupported(c.model, forced, live) && !seen.has(c.model) && !!seen.add(c.model),
+      );
+      if (fit.length > 0) chain = fit;
+      else led.warnings.push(`no model in tier ${tier} lists thought_level ${forced}; trying anyway`);
+    }
     if (chain.length === 0) {
       const lr = lastResort(live, cfg.exclude);
       if (!lr) {
@@ -230,7 +241,8 @@ export async function runTiered(
     return { ok: true, model: chain[0]!.model, thoughtLevel: levelFor(chain[0]!) };
   };
 
-  const deadline = req.timeoutMs !== undefined ? start + req.timeoutMs : null;
+  // The budget starts after the pacing read, so a slow /usage never eats the caller's timeout.
+  const deadline = req.timeoutMs !== undefined ? Date.now() + req.timeoutMs : null;
   const resets: string[] = [];
   let idx = 0;
   let waited = false;
@@ -260,6 +272,18 @@ export async function runTiered(
         : `${entry.model}@${levelFor(entry) ?? "default"}`,
     );
     if (res.ok || res.error.error_code !== "quota_exhausted") return led.decorate(res);
+    const failed = res.error;
+    // Called only when the call goes on to another attempt, so nothing is reported twice.
+    const carry = () => {
+      led.warnings.push(...(failed.warnings ?? []));
+      const n = failed.tool_calls_count ?? 0;
+      if (n > 0) {
+        led.warnings.push(
+          `attempt on ${entry.model}@${levelFor(entry) ?? "default"} made ${n} tool call(s) before it was throttled; ` +
+            "its changes may be partial and the task was run again",
+        );
+      }
+    };
 
     // Throttled: wait briefly once, else check the pool, else the next model.
     const delay = parseResetDelaySeconds(res.error.message);
@@ -275,11 +299,13 @@ export async function runTiered(
       } catch {
         return led.error("protocol_error", "agy_run was cancelled by the client.");
       }
+      carry();
       continue;
     }
     const ws = await readUsage(true);
     const stop = ws ? stopCheck(ws, now(), cfg.pacing.stop_pct) : null;
     if (stop) return led.decorate(withReset(res, stop));
+    carry();
     idx += 1;
     waited = false;
     if (idx >= (chain as ChainEntry[]).length) {

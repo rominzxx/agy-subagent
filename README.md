@@ -117,8 +117,12 @@ The task type picks a tier; `tier` overrides it. Each tier is a chain of
 The first entry that resolves to a live model runs. If that model is
 throttled (`RESOURCE_EXHAUSTED`, HTTP 429), the call waits when agy says the
 reset is at most `max_wait_s` (60 s) away and retries once; otherwise it moves
-to the next entry in a fresh session. When every entry is throttled the
-result is `throttled` with the latest known `reset`.
+to the next entry in a fresh session. If the throttled attempt had already
+made tool calls, the result warns that its changes may be partial. When every
+entry is throttled the result is `throttled` with the latest known `reset`.
+An entry whose level the live list does not offer for that model (agy lists
+ids such as `gemini-4-carbon-high`) is skipped, and so is a model that lacks an
+explicit `thought_level`.
 
 Chain entries are patterns. `gemini-*-helium-high` means: model
 `gemini-*-helium` at thought level `high`. The first `*-` is an optional
@@ -147,8 +151,9 @@ and `quota` (the Gemini windows, or null when usage could not be read).
 
 ## Quota pacing
 
-Before a new session, the server reads `agy --print /usage` (cached for
-120 s, 20 s timeout) and looks at the two Gemini windows: weekly and five-hour.
+Before a call, the server reads `agy --print /usage` (cached for 120 s, 20 s
+timeout; concurrent calls share one read, and a failed read is not retried
+for 60 s) and looks at the two Gemini windows: weekly and five-hour.
 Pace is remaining quota divided by remaining window time, so 1.0 means on
 track to use exactly the quota by the reset.
 
@@ -201,8 +206,9 @@ existing one can be copied over.
 review reads many files and can run for a minute or more, so a short cap cuts
 it off. On timeout the result carries `error_code: "timeout"`, the usage so
 far, and `partial_response` with any text agy had already sent. With tier
-fallback, `timeout_ms` bounds the whole call: each attempt gets the time left,
-and a throttle wait that would overrun returns `timeout` at once.
+fallback, `timeout_ms` bounds the whole call after the quota read: each attempt
+gets the time left, and a throttle wait that would overrun returns `timeout`
+at once.
 
 ## Sessions
 

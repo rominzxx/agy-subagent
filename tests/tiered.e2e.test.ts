@@ -349,3 +349,55 @@ describe("agy_quota", () => {
     });
   });
 });
+
+describe("review fixes", () => {
+  it("falls back on a stderr-only throttle while another call overlaps", async () => {
+    await withClient(
+      {
+        FAKE_ACP_THROTTLE_MODELS: "gemini-4-neon",
+        FAKE_ACP_THROTTLE_MSG: THROTTLE_2M,
+        FAKE_ACP_THROTTLE_STDERR: "1",
+      },
+      async (c) => {
+        const slow = call(c, { prompt: "[SLOW:1500] hi", task_type: "search" });
+        await new Promise((r) => setTimeout(r, 300));
+        const { isError, body } = await call(c, { prompt: "hi" });
+        await slow;
+        assert.equal(isError, false, JSON.stringify(body));
+        assert.equal(body.model, "gemini-helium");
+        assert.deepEqual(body.models_tried, ["gemini-4-neon@high", "gemini-helium@xhigh"]);
+      },
+    );
+  });
+
+  it("skips chain entries whose level the model does not offer", async () => {
+    const suffixed =
+      "gemini-helium,gemini-helium-high,gemini-helium-xhigh,gemini-4-neon,gemini-4-neon-high,gemini-4-neon-xhigh," +
+      "gemini-4-carbon,gemini-4-carbon-high,gemini-4-carbon-medium";
+    await withClient({ FAKE_ACP_MODELS: suffixed }, async (c) => {
+      const { isError, body } = await call(c, { prompt: "hi", task_type: "review", thought_level: "xhigh" });
+      assert.equal(isError, false, JSON.stringify(body));
+      assert.equal(body.model, "gemini-4-neon");
+      assert.equal(body.thought_level, "xhigh");
+    });
+  });
+
+  it("warns when a fallback follows an attempt that made tool calls", async () => {
+    await withClient(
+      {
+        FAKE_ACP_THROTTLE_MODELS: "gemini-4-neon",
+        FAKE_ACP_THROTTLE_MSG: THROTTLE_2M,
+        FAKE_ACP_THROTTLE_AFTER_TOOL: "1",
+      },
+      async (c) => {
+        const { isError, body } = await call(c, { prompt: "hi" });
+        assert.equal(isError, false);
+        assert.equal(body.model, "gemini-helium");
+        assert.ok(
+          (body.warnings as string[]).some((w) => /gemini-4-neon/.test(w) && /1 tool call/.test(w) && /partial/.test(w)),
+          JSON.stringify(body.warnings),
+        );
+      },
+    );
+  });
+});
