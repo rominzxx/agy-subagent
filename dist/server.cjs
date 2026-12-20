@@ -38572,6 +38572,19 @@ function parseResetDelaySeconds(message) {
   }
   return Math.ceil(total - 1e-9);
 }
+function checkModels(live, config2) {
+  const covered = /* @__PURE__ */ new Set();
+  const dead = {};
+  for (const t of TIER_ORDER) {
+    const r = resolveChain(config2.tiers[t], live, config2.exclude);
+    r.chain.forEach((c) => covered.add(c.model));
+    if (r.dead.length > 0) dead[t] = r.dead;
+  }
+  return {
+    uncovered: pool(live, config2.exclude).filter((m) => !covered.has(m)),
+    dead_patterns: dead
+  };
+}
 
 // src/quota.ts
 var DEFAULT_USAGE_CMD = ["agy", "--print", "/usage"];
@@ -38890,6 +38903,62 @@ async function runTiered(runner2, raw, opts = {}, deps = {}) {
   }
 }
 
+// src/quota-report.ts
+var LEVEL_SUFFIX_RX2 = /-(low|medium|high|xhigh|max)$/;
+function baseIdsFromAgyModels(text) {
+  const out = /* @__PURE__ */ new Set();
+  for (const line of text.split(/\r?\n/)) {
+    const id = line.split("	")[0].trim();
+    if (id.startsWith("gemini-")) out.add(id.replace(LEVEL_SUFFIX_RX2, ""));
+  }
+  return [...out];
+}
+async function quotaReport(deps) {
+  const now = deps.now ?? (() => /* @__PURE__ */ new Date());
+  const { config: config2, warnings } = readTiersConfig();
+  let live = [...deps.liveModels];
+  let source = "acp";
+  if (live.length === 0) {
+    const cmd = parseCmdSetting(readSetting("MODELS_CMD")) ?? ["agy", "models"];
+    const r = await runCapture(cmd, 2e4);
+    if (r.ok) {
+      live = baseIdsFromAgyModels(r.stdout);
+      source = "agy models";
+    }
+    if (live.length === 0) {
+      source = "none";
+      warnings.push(`could not list models (${r.ok ? "no Gemini ids" : r.reason}); chains are empty`);
+    }
+  }
+  const u = await deps.usage.read(true);
+  if (u.windows === null) warnings.push(u.warning);
+  const ws = u.windows;
+  const t = now();
+  const tierNow = (requested) => ws ? decideTier(requested, ws, t, config2.pacing).tier : requested;
+  const typeTier = (k) => config2.type_tiers[k] ?? "standard";
+  const chains = {};
+  for (const tier of TIER_ORDER) {
+    chains[tier] = resolveChain(config2.tiers[tier], live, config2.exclude).chain.map(
+      (e) => `${e.model}@${e.level ?? "default"}`
+    );
+  }
+  const coverage = live.length > 0 ? checkModels(live, config2) : { uncovered: [], dead_patterns: {} };
+  return {
+    quota: ws ? quotaRows(ws, t) : null,
+    stop: ws ? stopCheck(ws, t, config2.pacing.stop_pct) : null,
+    warnings,
+    tiers_now: {
+      search: tierNow(typeTier("search")),
+      code: tierNow(typeTier("code")),
+      review: tierNow(typeTier("review"))
+    },
+    chains,
+    uncovered: coverage.uncovered,
+    dead_patterns: coverage.dead_patterns,
+    models_source: source
+  };
+}
+
 // src/server.ts
 var runner = new AcpRunner();
 var server = new McpServer({
@@ -39006,6 +39075,18 @@ server.registerTool(
       clearTrailingTimer();
       extra.signal.removeEventListener("abort", onAbort);
     }
+  }
+);
+server.registerTool(
+  "agy_quota",
+  {
+    title: "Gemini quota and tier status",
+    description: "Show the Gemini quota windows (remaining %, reset, pace), the tier each task type would run now, each tier's model chain, the low-quota stop if active, and tier patterns no live model matches. Check it before a fan-out of several agy_run calls.",
+    inputSchema: {}
+  },
+  async () => {
+    const report = await quotaReport({ usage: sharedUsage, liveModels: runner.lastLiveModels });
+    return { content: [{ type: "text", text: JSON.stringify(report) }] };
   }
 );
 var exiting = false;

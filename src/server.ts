@@ -2,7 +2,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { AcpRunner, type ProgressInfo } from "./acp.js";
-import { runTiered } from "./tiered.js";
+import { runTiered, sharedUsage } from "./tiered.js";
+import { quotaReport } from "./quota-report.js";
 import pkg from "../package.json" with { type: "json" };
 
 const runner = new AcpRunner();
@@ -178,6 +179,22 @@ server.registerTool(
       clearTrailingTimer();
       extra.signal.removeEventListener("abort", onAbort);
     }
+  },
+);
+
+server.registerTool(
+  "agy_quota",
+  {
+    title: "Gemini quota and tier status",
+    description:
+      "Show the Gemini quota windows (remaining %, reset, pace), the tier each task type would run now, " +
+      "each tier's model chain, the low-quota stop if active, and tier patterns no live model matches. " +
+      "Check it before a fan-out of several agy_run calls.",
+    inputSchema: {},
+  },
+  async () => {
+    const report = await quotaReport({ usage: sharedUsage, liveModels: runner.lastLiveModels });
+    return { content: [{ type: "text", text: JSON.stringify(report) }] };
   },
 );
 

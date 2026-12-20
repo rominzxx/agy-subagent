@@ -293,3 +293,59 @@ describe("pinned models", () => {
     });
   });
 });
+
+describe("agy_quota", () => {
+  const MODELS_CMD = JSON.stringify([
+    process.execPath,
+    "-e",
+    "process.stdout.write('gemini-helium-high\\tGemini Helium (High)\\ngemini-helium-xhigh\\tGemini Helium (XHigh)\\ngemini-4-neon-high\\tGemini Neon (High)\\nclaude-opus-5-5-high\\tClaude\\n')",
+  ]);
+  async function quota(c: Client): Promise<Body> {
+    const res = await c.callTool({ name: "agy_quota", arguments: {} });
+    assert.notEqual(res.isError, true);
+    return JSON.parse((res.content as Array<{ text: string }>)[0]!.text) as Body;
+  }
+
+  it("falls back to agy models before any session and resolves chains from it", async () => {
+    await withClient({ AGY_SUBAGENT_MODELS_CMD: MODELS_CMD }, async (c) => {
+      const q = await quota(c);
+      assert.equal(q.models_source, "agy models");
+      assert.equal((q.chains as Record<string, string[]>).fast[0], "gemini-helium@high");
+      assert.equal((q.quota as unknown[]).length, 2);
+      assert.deepEqual(q.tiers_now, { search: "fast", code: "standard", review: "deep" });
+      assert.ok((q.dead_patterns as Record<string, string[]>).deep?.includes("gemini-*-carbon-high"));
+    });
+  });
+
+  it("uses the live ACP list after a run", async () => {
+    await withClient({ AGY_SUBAGENT_MODELS_CMD: MODELS_CMD }, async (c) => {
+      await call(c, { prompt: "hi" });
+      const q = await quota(c);
+      assert.equal(q.models_source, "acp");
+      assert.deepEqual(q.dead_patterns, {});
+      assert.ok(!(q.uncovered as string[]).some((m) => m.includes("orchestrator") || m.startsWith("claude")));
+    });
+  });
+
+  it("shows the paced tier and the stop", async () => {
+    setUsage(10, 80);
+    await withClient({ AGY_SUBAGENT_MODELS_CMD: MODELS_CMD }, async (c) => {
+      const q = await quota(c);
+      assert.equal((q.tiers_now as Record<string, string>).code, "fast");
+      assert.equal(q.stop, null);
+    });
+    setUsage(3, 80);
+    await withClient({ AGY_SUBAGENT_MODELS_CMD: MODELS_CMD }, async (c) => {
+      const q = await quota(c);
+      assert.equal((q.stop as Record<string, string>).window, "weekly");
+    });
+  });
+
+  it("reports no models and a warning when agy models fails", async () => {
+    await withClient({ AGY_SUBAGENT_MODELS_CMD: JSON.stringify(["/nonexistent/agy"]) }, async (c) => {
+      const q = await quota(c);
+      assert.equal(q.models_source, "none");
+      assert.ok((q.warnings as string[]).some((w) => /models/.test(w)));
+    });
+  });
+});
